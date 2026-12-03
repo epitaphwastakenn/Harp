@@ -71,10 +71,10 @@ describe("desktop update UI helpers", () => {
     "falls back to Harp for an invalid configured repository: %s",
     (repository) => {
       expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-        "https://github.com/epitaphwastakenn/SealCode/releases",
+        "https://github.com/epitaphwastakenn/Harp/releases",
       );
       expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-        "https://github.com/epitaphwastakenn/SealCode/releases/tag/v1.2.3",
+        "https://github.com/epitaphwastakenn/Harp/releases/tag/v1.2.3",
       );
     },
   );

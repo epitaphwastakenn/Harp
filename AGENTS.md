@@ -2,7 +2,7 @@
 
 Harp is an open source (MIT), never-commercial agentic platform for making games, mainly on Roblox, with other engines to follow. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity) and serves web and desktop clients. It gives those agents the tools and know-how to work inside a game project: Roblox Studio tools and skills, Blender, and the usual projects, threads, diffs and terminals.
 
-Harp is a fork of [T3 Code](https://github.com/pingdotgg/t3code) by Theo Browne, Julius Marminge and the T3 Code contributors, and keeps its architecture. Its home is <https://github.com/epitaphwastakenn/SealCode>.
+Harp is a fork of [T3 Code](https://github.com/pingdotgg/t3code) by Theo Browne, Julius Marminge and the T3 Code contributors, and keeps its architecture. Its home is <https://github.com/epitaphwastakenn/Harp>.
 
 You can think of Harp as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App and Cursor Glass, aimed at game development.
 

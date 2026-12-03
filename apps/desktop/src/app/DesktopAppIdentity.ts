@@ -102,7 +102,7 @@ export const make = Effect.gen(function* () {
       copyright: "Copyright (c) 2026 Harp contributors (formerly SealCode) and T3 Tools Inc. (MIT)",
       credits:
         "Harp (formerly SealCode) is a fork of T3 Code by Theo Browne, Julius Marminge and the T3 Code contributors, released under the MIT license. https://github.com/pingdotgg/t3code",
-      website: "https://github.com/epitaphwastakenn/SealCode",
+      website: "https://github.com/epitaphwastakenn/Harp",
     });
 
     if (environment.platform === "win32") {

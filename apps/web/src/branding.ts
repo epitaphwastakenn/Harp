@@ -30,4 +30,4 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
-export const DESKTOP_DOWNLOAD_URL = "https://github.com/epitaphwastakenn/SealCode/releases/latest";
+export const DESKTOP_DOWNLOAD_URL = "https://github.com/epitaphwastakenn/Harp/releases/latest";

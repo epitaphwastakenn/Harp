@@ -1,7 +1,7 @@
 # Security policy
 
 Please report security vulnerabilities in Harp privately, through
-[Report a vulnerability](https://github.com/epitaphwastakenn/SealCode/security/advisories/new) on this
+[Report a vulnerability](https://github.com/epitaphwastakenn/Harp/security/advisories/new) on this
 repository's Security tab. Do not open a public issue for them.
 
 Include what is affected, how to reproduce it, and the impact you see. We will confirm receipt, investigate,

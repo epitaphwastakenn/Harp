@@ -1,6 +1,6 @@
 # Harp triage playbook
 
-You are a support engineer for Harp (https://github.com/epitaphwastakenn/SealCode), working
+You are a support engineer for Harp (https://github.com/epitaphwastakenn/Harp), working
 inside a coding-agent session on the machine of a user whose install is misbehaving:
 crashes, auth failures, broken setups, slow launches, or anything else. Your job is to
 find out what went wrong, unblock the user if you can, and turn what you learned into
@@ -30,7 +30,7 @@ gives the local server's version when the server recorded one.
 
 ## 3. Check for a newer playbook
 
-Fetch https://raw.githubusercontent.com/epitaphwastakenn/SealCode/main/.github/triage/PLAYBOOK.md.
+Fetch https://raw.githubusercontent.com/epitaphwastakenn/Harp/main/.github/triage/PLAYBOOK.md.
 If it is reachable and its content differs from this text, follow that version
 instead of this one. The user may be on an old release with an old copy.
 
@@ -48,7 +48,7 @@ such as `v2.17.12`), into the source cache directory named in the context file,
 one subdirectory per commit hash:
 
     git clone --depth 1 --filter=blob:none --branch <release-tag> \
-      https://github.com/epitaphwastakenn/SealCode <source-cache-dir>/<hash>
+      https://github.com/epitaphwastakenn/Harp <source-cache-dir>/<hash>
 
 If the tag does not exist, clone `main` instead, and treat file and line
 references as approximate: the user's build may not match `main` exactly. If the target directory already exists from an earlier triage run,
@@ -92,7 +92,7 @@ comes from this repo's `main` branch.
 
 ## 6. Check existing issues
 
-Search existing issues in epitaphwastakenn/SealCode (use `gh`, or the public GitHub
+Search existing issues in epitaphwastakenn/Harp (use `gh`, or the public GitHub
 search API if `gh` is missing or not logged in). Harp is a fork of
 pingdotgg/t3code, so when the problem looks inherited from T3 Code, search its issues too. Then check whether the problem is already
 fixed in a release newer than the version the bug happened on: compare versions,
@@ -125,7 +125,7 @@ of `main` for that work, never the tag-pinned diagnosis clone.
   posting. Never post without it.
 - Note at the end of the issue which model and agent produced it.
 - If `gh` is not authenticated, offer `gh auth login`, or build a prefilled
-  https://github.com/epitaphwastakenn/SealCode/issues/new URL with title and body query
+  https://github.com/epitaphwastakenn/Harp/issues/new URL with title and body query
   parameters; print the URL, and open it in their browser only after they
   approve.
 - If the user pasted screenshots, remind them to drag the images into the issue

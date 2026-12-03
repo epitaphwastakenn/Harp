@@ -93,7 +93,7 @@ verify the result in the editor.
 
 ## Install
 
-Download the Windows installer from [Releases](https://github.com/epitaphwastakenn/SealCode/releases). It
+Download the Windows installer from [Releases](https://github.com/epitaphwastakenn/Harp/releases). It
 updates itself afterwards.
 
 Then install and sign in to at least one agent:
