@@ -82,8 +82,6 @@ The tools you work in all day should feel like yours:
   window and the MCP servers in use.
 - **Automatic updates.** Harp updates itself from GitHub releases. After every update, **What's new**
   shows what changed.
-- **Remote ready.** Drive your desktop's agents from a phone or another machine. See
-  [Remote access](./docs/user/remote-access.md).
 
 ## Coming next: UEFN
 
@@ -135,7 +133,6 @@ User guides live in [docs/user](./docs/user):
 - [MCP servers](./docs/user/mcp-servers.md)
 - [Usage](./docs/user/usage.md)
 - [Keyboard shortcuts](./docs/user/keybindings.md)
-- [Remote access](./docs/user/remote-access.md)
 
 Working on Harp itself? Start at [docs/internals/overview.md](./docs/internals/overview.md).
 

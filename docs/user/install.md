@@ -182,6 +182,5 @@ installation, update checks, and shutdown limits keep their existing behavior.
 
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
-- [Remote access](./remote-access.md): connect from another device.
 - [Running in the background](./background-service.md): keep a host available.
 - [Updating Harp](./updating.md): update the app and connected servers.

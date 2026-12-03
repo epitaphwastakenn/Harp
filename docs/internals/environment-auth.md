@@ -10,15 +10,10 @@ management: `terminal:operate` is a shell as the server's user and
 `orchestration:operate` can start a full-access agent, and either can mint a
 session with every scope through `t3 auth session issue`, so withholding
 management from the default would not be a boundary. A narrower client gets
-explicit scopes. Creating another pairing link requires both `access:write` and
-every scope being delegated. The
-[auth handlers](../../apps/server/src/auth/http.ts) enforce this at issuance;
-client labels and device metadata have no authorization role.
-
-The access read model contains pairing metadata, never recoverable pairing
-secrets. Only the creation response returns the raw credential. Otherwise read
-access to the connections list would become a way to acquire another client's
-authority.
+explicit scopes. Pairing links are minted on this computer with
+`t3 auth pairing create`; the listing never shows a recoverable credential, only
+the creation output does. Client labels and device metadata have no authorization
+role.
 
 Browser cookies, bearer tokens, and DPoP tokens adapt the same scoped session
 model. DPoP binds a token to a client's proof key; an invalid proof must fail

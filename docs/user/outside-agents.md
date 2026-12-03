@@ -20,8 +20,7 @@ The copied URL uses the route this device is connected over, so an agent on the
 same device can reach it.
 
 - **An agent on your own computers** can use `localhost` on the host or any
-  `https` address, such as
-  [Tailscale HTTPS](./remote-access.md#tailscale-https). Signing in sends the
+  `https` address. Signing in sends the
   agent's credentials to the environment, and agents only do that over `https`
   or to `localhost`. A plain-`http` LAN or Tailscale address, like
   `http://100.x.y.z:3773`, lets an agent find the environment but not finish
@@ -41,7 +40,7 @@ The page names the agent and where its access goes:
   Anyone who runs that service gets the access.
 
 Only approve a sign-in you just started. To approve, enter a pairing code from
-**Settings → Sharing & access** or from `t3 auth pairing create` on the host. A
+`t3 auth pairing create --scope orchestration:read --scope orchestration:operate` run on this computer. A
 browser already signed in to the environment with permission to manage access
 can approve without a code.
 
@@ -132,6 +131,6 @@ result that always includes the thread id.
 
 ## Remove an agent
 
-Approved agents appear under **Settings → Sharing & access** like other clients.
-Revoke one there to cut off its access immediately. A sign-in lasts 30 days;
+Approved agents are signed-in sessions; list them with `t3 auth session list` and revoke one to cut off
+its access immediately. A sign-in lasts 30 days;
 after that the agent asks you to approve it again.

@@ -3,8 +3,7 @@
 Each connection joins a client to one environment over HTTP and WebSocket. The
 environment owns providers, execution, files, and durable state. Direct access,
 Tailscale, and SSH change how the client reaches that server; they do not
-introduce another execution model. See
-[remote access](../user/remote-access.md) for setup.
+introduce another execution model.
 
 ## Identity is independent of the route
 
@@ -71,7 +70,7 @@ A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's
 agents work in another. The linking environment signs in to the other's `/mcp`
 as an outside MCP client, with a pairing code from it, and keeps that session's
 token in its own secret store. The other environment needs nothing new: it
-sees one more OAuth client, lists it in Sharing & access, and revokes it there.
+sees one more OAuth client and can revoke it like any other signed-in session.
 Unlinking on the linking side only forgets the token.
 
 - **The Linked environments beta (`linkedEnvironmentsEnabled`) gates both

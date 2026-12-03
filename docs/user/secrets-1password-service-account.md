@@ -1,8 +1,7 @@
 # 1Password service account on a remote server
 
 Use a 1Password service account when the Harp server runs on a machine you are not sitting at, such as a
-headless host, a VM, or a [background service](./background-service.md) you reach through
-[remote access](./remote-access.md).
+headless host, a VM, or a [background service](./background-service.md).
 
 Signing in to 1Password through its desktop app asks for approval on the server's machine. A remote user
 never sees that prompt, so the secret cannot be read. A service account signs in with a token instead, so

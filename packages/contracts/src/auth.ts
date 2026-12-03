@@ -141,16 +141,6 @@ export function sessionGrantsScope(
   return parent !== undefined && session.scopes?.includes(parent) === true;
 }
 
-export function sessionHasLegacyPermissions(session: SessionGrantInput): boolean {
-  const permissions = session.permissions;
-  return (
-    session.authenticated &&
-    permissions !== undefined &&
-    permissions.every((scope) => legacyScopes.has(scope)) &&
-    Object.values(legacyParents).some((parent) => permissions.includes(parent))
-  );
-}
-
 export const AuthStandardClientScopes = [
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
@@ -357,47 +347,6 @@ export const AuthClientSession = Schema.Struct({
 });
 export type AuthClientSession = typeof AuthClientSession.Type;
 
-export const AuthAccessSnapshot = Schema.Struct({
-  pairingLinks: Schema.Array(AuthPairingLink),
-  clientSessions: Schema.Array(AuthClientSession),
-});
-export type AuthAccessSnapshot = typeof AuthAccessSnapshot.Type;
-
-export const AuthAccessStreamSnapshotEvent = Schema.Struct({
-  version: Schema.Literal(1),
-  revision: Schema.Number,
-  type: Schema.Literal("snapshot"),
-  payload: AuthAccessSnapshot,
-});
-export type AuthAccessStreamSnapshotEvent = typeof AuthAccessStreamSnapshotEvent.Type;
-
-export const AuthAccessStreamPairingLinkUpsertedEvent = Schema.Struct({
-  version: Schema.Literal(1),
-  revision: Schema.Number,
-  type: Schema.Literal("pairingLinkUpserted"),
-  payload: AuthPairingLink,
-});
-export type AuthAccessStreamPairingLinkUpsertedEvent =
-  typeof AuthAccessStreamPairingLinkUpsertedEvent.Type;
-
-export const AuthAccessStreamPairingLinkRemovedEvent = Schema.Struct({
-  version: Schema.Literal(1),
-  revision: Schema.Number,
-  type: Schema.Literal("pairingLinkRemoved"),
-  payload: Schema.Struct({
-    id: TrimmedNonEmptyString,
-  }),
-});
-export type AuthAccessStreamPairingLinkRemovedEvent =
-  typeof AuthAccessStreamPairingLinkRemovedEvent.Type;
-
-export class AuthAccessStreamError extends Schema.TaggedError<AuthAccessStreamError>()(
-  "AuthAccessStreamError",
-  {
-    message: Schema.String,
-  },
-) {}
-
 export class EnvironmentAuthorizationError extends Schema.TaggedError<EnvironmentAuthorizationError>()(
   "EnvironmentAuthorizationError",
   {
@@ -406,43 +355,6 @@ export class EnvironmentAuthorizationError extends Schema.TaggedError<Environmen
     requiredPermission: Schema.optionalKey(Schema.String),
   },
 ) {}
-
-export const AuthAccessStreamClientUpsertedEvent = Schema.Struct({
-  version: Schema.Literal(1),
-  revision: Schema.Number,
-  type: Schema.Literal("clientUpserted"),
-  payload: AuthClientSession,
-});
-export type AuthAccessStreamClientUpsertedEvent = typeof AuthAccessStreamClientUpsertedEvent.Type;
-
-export const AuthAccessStreamClientRemovedEvent = Schema.Struct({
-  version: Schema.Literal(1),
-  revision: Schema.Number,
-  type: Schema.Literal("clientRemoved"),
-  payload: Schema.Struct({
-    sessionId: AuthSessionId,
-  }),
-});
-export type AuthAccessStreamClientRemovedEvent = typeof AuthAccessStreamClientRemovedEvent.Type;
-
-export const AuthAccessStreamEvent = Schema.Union([
-  AuthAccessStreamSnapshotEvent,
-  AuthAccessStreamPairingLinkUpsertedEvent,
-  AuthAccessStreamPairingLinkRemovedEvent,
-  AuthAccessStreamClientUpsertedEvent,
-  AuthAccessStreamClientRemovedEvent,
-]);
-export type AuthAccessStreamEvent = typeof AuthAccessStreamEvent.Type;
-
-export const AuthRevokePairingLinkInput = Schema.Struct({
-  id: TrimmedNonEmptyString,
-});
-export type AuthRevokePairingLinkInput = typeof AuthRevokePairingLinkInput.Type;
-
-export const AuthRevokeClientSessionInput = Schema.Struct({
-  sessionId: AuthSessionId,
-});
-export type AuthRevokeClientSessionInput = typeof AuthRevokeClientSessionInput.Type;
 
 export const AuthCreatePairingCredentialInput = Schema.Struct({
   label: Schema.optionalKey(TrimmedNonEmptyString),

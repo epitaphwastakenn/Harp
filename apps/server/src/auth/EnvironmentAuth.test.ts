@@ -223,7 +223,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(firstSession.subject).toBe("reusable-dev-token-child");
         expect(secondSession.subject).toBe("reusable-dev-token-child");
         expect((yield* sessions.verify(token)).subject).toBe("reusable-dev-token");
-        const before = yield* serverAuth.listClientSessions(firstSession.sessionId);
+        const before = yield* serverAuth.listSessions();
         const denied = yield* serverAuth
           .exchangeBootstrapCredentialForAccessToken(token, ["review:write"], requestMetadata)
           .pipe(Effect.flip);
@@ -232,7 +232,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           .exchangeBootstrapCredentialForAccessToken(token, [], requestMetadata)
           .pipe(Effect.flip);
         expect(empty._tag).toBe("ServerAuthScopeNotGrantedError");
-        expect(yield* serverAuth.listClientSessions(firstSession.sessionId)).toEqual(before);
+        expect(yield* serverAuth.listSessions()).toEqual(before);
       }).pipe(
         Effect.provide(
           layerEnvironmentAuth({
@@ -507,78 +507,44 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
-    it.effect(
-      "lists pairing links and revokes other sessions while keeping the administrative session",
-      () =>
-        Effect.gen(function* () {
-          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-          const sessions = yield* SessionStore.SessionStore;
+    it.effect("lists pairing links and sessions", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
 
-          const administrativeExchange = yield* serverAuth.createBrowserSession(
-            "desktop-bootstrap-token",
-            requestMetadata,
-          );
-          const administrativeSession = yield* serverAuth.authenticateHttpRequest(
-            makeCookieRequest(sessions.cookieName, administrativeExchange.sessionToken),
-          );
-          const pairingCredential = yield* serverAuth.issuePairingCredential({
-            label: "Julius iPhone",
-          });
-          const listedPairingLinks = yield* serverAuth.listPairingLinks();
-          const clientExchange = yield* serverAuth.createBrowserSession(
-            pairingCredential.credential,
-            {
-              ...requestMetadata,
-              deviceType: "mobile",
-              os: "iOS",
-              browser: "Safari",
-              ipAddress: "192.168.1.88",
-            },
-          );
-          const clientSession = yield* serverAuth.authenticateHttpRequest(
-            makeCookieRequest(sessions.cookieName, clientExchange.sessionToken),
-          );
-          const clientsBeforeRevoke = yield* serverAuth.listClientSessions(
-            administrativeSession.sessionId,
-          );
-          const revokedCount = yield* serverAuth.revokeOtherClientSessions(
-            administrativeSession.sessionId,
-          );
-          const clientsAfterRevoke = yield* serverAuth.listClientSessions(
-            administrativeSession.sessionId,
-          );
+        const administrativeExchange = yield* serverAuth.createBrowserSession(
+          "desktop-bootstrap-token",
+          requestMetadata,
+        );
+        const administrativeSession = yield* serverAuth.authenticateHttpRequest(
+          makeCookieRequest(sessions.cookieName, administrativeExchange.sessionToken),
+        );
+        const pairingCredential = yield* serverAuth.issuePairingCredential({
+          label: "Second browser",
+        });
+        const listedPairingLinks = yield* serverAuth.listPairingLinks();
+        const clientExchange = yield* serverAuth.createBrowserSession(
+          pairingCredential.credential,
+          requestMetadata,
+        );
+        const clientSession = yield* serverAuth.authenticateHttpRequest(
+          makeCookieRequest(sessions.cookieName, clientExchange.sessionToken),
+        );
+        const listed = yield* serverAuth.listSessions();
 
-          expect(listedPairingLinks.map((entry) => entry.id)).toContain(pairingCredential.id);
-          expect(listedPairingLinks.find((entry) => entry.id === pairingCredential.id)?.label).toBe(
-            "Julius iPhone",
-          );
-          expect(clientsBeforeRevoke).toHaveLength(2);
-          expect(
-            clientsBeforeRevoke.find((entry) => entry.sessionId === administrativeSession.sessionId)
-              ?.current,
-          ).toBe(true);
-          expect(
-            clientsBeforeRevoke.find((entry) => entry.sessionId === clientSession.sessionId)
-              ?.current,
-          ).toBe(false);
-          expect(
-            clientsBeforeRevoke.find((entry) => entry.sessionId === clientSession.sessionId)?.client
-              .label,
-          ).toBe("Julius iPhone");
-          expect(
-            clientsBeforeRevoke.find((entry) => entry.sessionId === clientSession.sessionId)?.client
-              .deviceType,
-          ).toBe("mobile");
-          expect(revokedCount).toBe(1);
-          expect(clientsAfterRevoke).toHaveLength(1);
-          expect(clientsAfterRevoke[0]?.sessionId).toBe(administrativeSession.sessionId);
-        }).pipe(
-          Effect.provide(
-            layerEnvironmentAuth({
-              desktopBootstrapToken: "desktop-bootstrap-token",
-            }),
-          ),
-        ),
+        expect(listedPairingLinks.map((entry) => entry.id)).toContain(pairingCredential.id);
+        expect(listedPairingLinks.find((entry) => entry.id === pairingCredential.id)?.label).toBe(
+          "Second browser",
+        );
+        expect(listed.map((entry) => entry.sessionId).toSorted()).toEqual(
+          [administrativeSession.sessionId, clientSession.sessionId].toSorted(),
+        );
+        expect(
+          listed.find((entry) => entry.sessionId === clientSession.sessionId)?.client.label,
+        ).toBe("Second browser");
+      }).pipe(
+        Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+      ),
     );
 
     it.effect("accepts cookie sessions on socket upgrades only from the app's own origins", () =>

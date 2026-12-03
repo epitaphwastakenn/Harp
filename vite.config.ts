@@ -321,10 +321,7 @@ export default defineConfig({
         },
       },
       {
-        files: [
-          "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
-          "apps/web/src/components/settings/ConnectionsSettings.tsx",
-        ],
+        files: ["apps/web/src/components/settings/ConnectionsSettings.tsx"],
         rules: { "t3code/no-rpc-permission-bypass": ["error", { allowRawClientAccess: true }] },
       },
       {

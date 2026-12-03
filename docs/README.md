@@ -18,7 +18,6 @@
 - [Import browser sessions](./user/browser-import.md)
 - [Use Harp as your default browser](./user/default-browser.md)
 - [Usage and limits](./user/usage.md)
-- [Remote access](./user/remote-access.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
 - [MCP servers](./user/mcp-servers.md)
 - [Roblox Studio](./user/roblox-studio.md)

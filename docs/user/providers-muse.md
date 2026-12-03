@@ -20,12 +20,10 @@ use an API key instead, add `META_API_KEY` to the Muse instance's environment
 variables in **Settings → Providers**. Muse gives that key priority over the
 saved login.
 
-## Remote access and instances
+## Instances
 
-Connect from web or desktop through [remote access](./remote-access.md).
-Muse uses the selected environment's files and login; connecting devices do not
-need Muse installed. Install and sign in separately on each host where you want
-Muse to run.
+Muse uses the selected environment's files and login. Install and sign in
+separately on each host where you want Muse to run.
 
 Add a provider instance for a separate configuration. Instances on the same host
 share its Muse login; give an instance its own `META_API_KEY` to bill it
