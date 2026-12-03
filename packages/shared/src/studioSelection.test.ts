@@ -4,7 +4,7 @@ import {
   sentStudioSelectionLabel,
   studioSelectionContextRecord,
   studioSelectionLabel,
-  studioSelectionOptedOut,
+  studioSelectionIncluded,
   summarizeStudioSelections,
 } from "./studioSelection.ts";
 
@@ -23,8 +23,9 @@ describe("studio selection", () => {
     const summary = { count: 2, names: ["Door", "Wall"] };
     const sent = studioSelectionContextRecord(summary, true);
     const withheld = studioSelectionContextRecord(summary, false);
-    expect(studioSelectionOptedOut([sent])).toBe(false);
-    expect(studioSelectionOptedOut([withheld])).toBe(true);
+    expect(studioSelectionIncluded([sent])).toBe(true);
+    expect(studioSelectionIncluded([withheld])).toBe(false);
+    expect(studioSelectionIncluded([])).toBe(false);
     expect(sentStudioSelectionLabel([sent])).toBe("Selected: Door, +1 more");
     expect(sentStudioSelectionLabel([withheld])).toBeUndefined();
   });

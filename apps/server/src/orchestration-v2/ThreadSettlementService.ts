@@ -21,7 +21,6 @@ import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -797,11 +796,14 @@ export const make = Effect.gen(function* () {
     const events = orchestrator.streamDomainEvents;
     const initialSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     let lastSettlementSettings = autoSettlementSettingsKey(initialSettings);
+    yield* enqueueFullSweep();
     yield* forkParked(
       Effect.gen(function* () {
+        const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
+        if (!autoSettlementConfigured(settings)) return;
         yield* enqueueFullSweep();
         yield* fullSweeps.drain;
-      }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid),
+      }).pipe(Effect.delay("1 minute"), Effect.forever),
     );
     yield* forkParked(
       Stream.runForEach(settingsChanges, (settings) => {

@@ -235,7 +235,8 @@ State.onChanged(function()
 	local phase = State.connection.phase
 	if (phase == "refused" or (phase == "retrying" and State.connection.failures == 6)) and warnedPhase ~= phase then
 		warnedPhase = phase
-		warn("[Harp] Studio is not linked to Harp: " .. tostring(State.connection.detail) .. " (open Harp from the button at the bottom left of the viewport for details)")
+		local where = if overlay.launcherShown() then "the button at the bottom left of the viewport" else "the Harp button in the Plugins toolbar"
+		warn("[Harp] Studio is not linked to Harp: " .. tostring(State.connection.detail) .. " (open Harp from " .. where .. " for details)")
 	elseif phase == "connected" and warnedPhase ~= nil then
 		warnedPhase = nil
 		print("[Harp] Studio is linked to Harp.")

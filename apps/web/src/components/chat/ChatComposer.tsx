@@ -545,7 +545,9 @@ export interface ChatComposerProps {
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
   studioControls?: OrchestrationV2StudioControls | undefined;
-  studioSelectionChip?: { readonly label: string; readonly onDismiss: () => void } | undefined;
+  studioSelectionChip?:
+    | { readonly label: string; readonly attached: boolean; readonly onToggle: () => void }
+    | undefined;
   onStudioControlsChange?: ((change: StudioControlsChange) => void) | undefined;
 
   focusComposer: () => void;

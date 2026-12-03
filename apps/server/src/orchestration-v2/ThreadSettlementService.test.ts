@@ -900,6 +900,33 @@ describe("ThreadSettlementServiceV2 worker", () => {
     }),
   );
 
+  it.effect("skips the minute sweep while automatic settlement is off", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([makeThread("idle")]),
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sidebarAutoSettleOnMerge: false,
+          sidebarAutoSettleAfterDays: null,
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* TestClock.adjust("3 minutes");
+        yield* service.drain;
+        assert.strictEqual(yield* Queue.size(fixture.snapshotReads), 0);
+
+        yield* fixture.updateSettings({ sidebarAutoSettleAfterDays: 3 });
+        yield* Queue.take(fixture.snapshotReads);
+        yield* TestClock.adjust("1 minute");
+        yield* Queue.take(fixture.snapshotReads);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("settles an idle thread with an open persisted link on the inactivity sweep", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));

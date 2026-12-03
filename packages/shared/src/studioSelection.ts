@@ -49,8 +49,8 @@ const studioSelectionPayload = (record: ComposerContextRecord) =>
     ? (record.payload as { included?: unknown; count?: unknown; names?: unknown } | null)
     : undefined;
 
-export const studioSelectionOptedOut = (records: ReadonlyArray<ComposerContextRecord>): boolean =>
-  records.some((record) => studioSelectionPayload(record)?.included === false);
+export const studioSelectionIncluded = (records: ReadonlyArray<ComposerContextRecord>): boolean =>
+  records.some((record) => studioSelectionPayload(record)?.included === true);
 
 export const sentStudioSelectionLabel = (
   records: ReadonlyArray<ComposerContextRecord>,

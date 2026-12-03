@@ -4784,6 +4784,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             LIMIT 1
           )
           WHERE t.deleted_at IS NULL
+            AND t.thread_id IN (
+              SELECT failed.thread_id FROM orchestration_v2_projection_runs failed
+              WHERE failed.status = 'failed' AND failed.completed_at IS NOT NULL
+                AND julianday(failed.completed_at) >= julianday(${DateTime.formatIso(options.since)})
+            )
             AND json_extract(t.payload_json, '$.archivedAt') IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
