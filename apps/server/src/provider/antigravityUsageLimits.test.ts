@@ -1,781 +1,259 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Layer from "effect/Layer";
 import { describe, expect, it } from "@effect/vitest";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as TestClock from "effect/testing/TestClock";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import type { AntigravityExecutable } from "./AntigravityInstallation.ts";
 import { makeAntigravityUsageProbe } from "./antigravityUsageLimits.ts";
 
-const summary = {
-  groups: [
-    {
-      displayName: "Gemini Models",
-      buckets: [
-        {
-          bucketId: "gemini-weekly",
-          window: "weekly",
-          remainingFraction: 0.96,
-          resetTime: "2026-10-12T19:41:43Z",
-        },
-        {
-          bucketId: "gemini-5h",
-          window: "5h",
-          remainingFraction: 0.91,
-          resetTime: "2026-10-09T16:06:01Z",
-        },
-      ],
-    },
-    {
-      displayName: "Claude and GPT models",
-      buckets: [
-        {
-          bucketId: "3p-weekly",
-          window: "weekly",
-          remainingFraction: 0,
-          resetTime: "2026-10-10T15:28:22Z",
-        },
-        {
-          bucketId: "3p-5h",
-          window: "5h",
-          remainingFraction: 0.44,
-          resetTime: "2026-10-09T16:06:30Z",
-        },
-      ],
-    },
-  ],
-};
+const bucket = (
+  id: string,
+  window: string,
+  remaining_fraction: number | undefined,
+  reset_time = "1970-01-01T00:00:00Z",
+) => ({ id, name: `${window} limit`, window, remaining_fraction, reset_time });
+
+const usageOutput = (groups: ReadonlyArray<{ name: string; buckets: ReadonlyArray<unknown> }>) =>
+  JSON.stringify({
+    conversation_id: "",
+    status: "SUCCESS",
+    response: "",
+    command: { name: "usage", data: { description: "Quota", groups } },
+  });
+
+const agy1522Output = usageOutput([
+  {
+    name: "Gemini Models",
+    buckets: [
+      bucket("gemini-weekly", "weekly", 0.989983320236206, "2026-12-10T06:01:20Z"),
+      bucket("gemini-5h", "5h", 0.9899333119392395, "2026-12-03T11:01:20Z"),
+    ],
+  },
+  {
+    name: "Claude and GPT models",
+    buckets: [bucket("3p-weekly", "weekly", 1), bucket("3p-5h", "5h", 1)],
+  },
+]);
+
+interface Run {
+  readonly command: string;
+  readonly args: ReadonlyArray<unknown>;
+  readonly cwd: string | undefined;
+  readonly env: unknown;
+}
 
 const fixture = Effect.fn("AntigravityUsageTest.fixture")(function* (
   options: {
-    summary?: unknown;
-    /** Per-host quota summaries; hosts not listed fall back to `summary`. */
-    summaryByHost?: Record<string, unknown>;
-    models?: unknown;
-    summaryStatus?: number;
-    /** Per-host summary statuses; hosts not listed fall back to `summaryStatus`. */
-    summaryStatusByHost?: Record<string, number>;
-    tokenStatus?: number;
-    refreshToken?: string;
-    userId?: string;
-    userInfoAt?: number;
-    missingToken?: boolean;
-    authMethod?: "oauth-personal" | "oauth-business" | "gemini-api-key";
+    readonly stdout?: string;
+    readonly stderr?: string;
+    readonly exitCode?: number;
+    readonly executable?: Partial<AntigravityExecutable>;
+    readonly authMethod?: "oauth-personal" | "oauth-business" | "gemini-api-key";
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const profileDirectory = yield* fs.makeTempDirectoryScoped();
-  yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp"));
-  const tokenPath = path.join(profileDirectory, "antigravity-acp", "acp_token.json");
-  const writeToken = (refreshToken: string) =>
-    fs.writeFileString(
-      tokenPath,
-      JSON.stringify({
-        client_id: "client-id",
-        client_secret: "client-secret",
-        refresh_token: refreshToken,
-        project_id: "project-id",
-      }),
-    );
-  if (!options.missingToken) yield* writeToken(options.refreshToken ?? "refresh-a");
-  const requests: Array<{ url: string; body: string; userAgent: string | undefined }> = [];
-  const http = HttpClient.make((request, url, _signal, fiber) =>
-    Effect.sync(() => {
-      const init = Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit);
-      expect(init?.redirect).toBe("manual");
-      const body =
-        request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
-      requests.push({ url: request.url, body, userAgent: request.headers["user-agent"] });
-      if (request.url.endsWith("/token")) {
-        expect(new URLSearchParams(body).get("grant_type")).toBe("refresh_token");
-        return HttpClientResponse.fromWeb(
-          request,
-          Response.json(
-            { access_token: "access-token", expires_in: 3600 },
-            { status: options.tokenStatus ?? 200 },
-          ),
-        );
-      }
-      expect(request.headers.authorization).toBe("Bearer access-token");
-      if (request.url.endsWith("/userinfo")) {
-        return HttpClientResponse.fromWeb(
-          request,
-          options.userId
-            ? Response.json({ id: options.userId, email: "someone@example.com" })
-            : Response.json({}, { status: 403 }),
-        );
-      }
-      expect(JSON.parse(body)).toEqual({ project: "project-id" });
-      expect(request.headers["user-agent"]).toMatch(/^antigravity\/hub\/2\.24\.0 /);
-      return HttpClientResponse.fromWeb(
-        request,
-        request.url.endsWith(":retrieveUserQuotaSummary")
-          ? Response.json(options.summaryByHost?.[url.host] ?? options.summary ?? summary, {
-              status: options.summaryStatusByHost?.[url.host] ?? options.summaryStatus ?? 200,
-            })
-          : Response.json(options.models ?? { models: {} }),
-      );
-    }).pipe(
-      Effect.tap(() =>
-        request.url.endsWith("/userinfo") && options.userInfoAt !== undefined
-          ? TestClock.setTime(options.userInfoAt)
-          : Effect.void,
-      ),
-    ),
+  const runs: Array<Run> = [];
+  const encoder = new TextEncoder();
+  const spawner = ChildProcessSpawner.make((command) =>
+    Effect.gen(function* () {
+      if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("Unexpected pipeline");
+      runs.push({
+        command: command.command,
+        args: command.args,
+        cwd: command.options.cwd,
+        env: command.options.env,
+      });
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(options.exitCode ?? 0)),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        unref: Effect.succeed(Effect.void),
+        stdin: Sink.drain,
+        stdout: Stream.make(encoder.encode(options.stdout ?? agy1522Output)),
+        stderr: Stream.make(encoder.encode(options.stderr ?? "")),
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+      });
+    }),
   );
-  const usage = yield* makeAntigravityUsageProbe({
+  const probe = yield* makeAntigravityUsageProbe({
     profileDirectory,
     authMethod: options.authMethod ?? "oauth-personal",
-  }).pipe(Effect.provideService(HttpClient.HttpClient, http));
-  return { ...usage, requests, writeToken, tokenPath };
+    executable: Effect.succeed({
+      executablePath: "agy",
+      harnessPath: null,
+      source: "path",
+      version: null,
+      managedVersionDirectory: null,
+      ...options.executable,
+    }),
+    environment: Effect.succeed({ PATH: "bin", GEMINI_API_KEY: "key", GEMINI_HOME: "home" }),
+  }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+  return { probe, runs, profileDirectory, path };
 });
 
 describe("Antigravity subscription limits", () => {
-  // Oracle: the 10:16 UTC payload and its narrow Workaround rule.
-  it.effect("omits rolling resets for untouched summary buckets and keeps used Gemini resets", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-21T10:16:04Z")));
-      const { probe } = yield* fixture({
-        summary: {
-          groups: [
-            {
-              buckets: [
-                {
-                  bucketId: "3p-5h",
-                  window: "5h",
-                  remainingFraction: 1,
-                  resetTime: "2026-10-21T15:16:05Z",
-                },
-                {
-                  bucketId: "3p-weekly",
-                  window: "weekly",
-                  remainingFraction: 1,
-                  resetTime: "2026-10-28T10:16:05Z",
-                },
-                {
-                  bucketId: "gemini-5h",
-                  window: "5h",
-                  remainingFraction: 0.848104,
-                  resetTime: "2026-10-21T13:29:53Z",
-                  description:
-                    "You have used some of your 5-hour limit, it will fully refresh in 3 hours, 13 minutes.",
-                },
-                {
-                  bucketId: "gemini-weekly",
-                  window: "weekly",
-                  remainingFraction: 0.9620177,
-                  resetTime: "2026-10-28T08:29:53Z",
-                  description:
-                    "You have used some of your weekly limit, it will fully refresh in 6 days, 22 hours.",
-                },
-              ],
-            },
-          ],
-        },
-      });
-      const limits = yield* probe;
-      const byId = new Map(limits.windows.map((window) => [window.id, window]));
-      expect(byId.get("3p-5h")).toEqual({
-        id: "3p-5h",
-        label: "Claude & GPT (shared) · 5-hour",
-        kind: "session",
-        usedPercent: 0,
-        windowDurationMins: 300,
-      });
-      expect(byId.get("3p-weekly")).toEqual({
-        id: "3p-weekly",
-        label: "Claude & GPT (shared) · Weekly",
-        kind: "weekly",
-        usedPercent: 0,
-        windowDurationMins: 10080,
-      });
-      expect(byId.get("gemini-5h")?.resetsAt).toBe("2026-10-21T13:29:53.000Z");
-      expect(byId.get("gemini-weekly")?.resetsAt).toBe("2026-10-28T08:29:53.000Z");
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  // Oracle: measure the tolerance from the summary request, after auth.
-  it.effect("uses summary request time after authentication for the reset tolerance", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-21T10:16:02Z")));
-      const { probe } = yield* fixture({
-        userInfoAt: DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-21T10:16:04Z")),
-        summary: {
-          buckets: [
-            {
-              bucketId: "3p-5h",
-              window: "5h",
-              remainingFraction: 1,
-              resetTime: "2026-10-21T15:17:03Z",
-            },
-          ],
-        },
-      });
-      expect((yield* probe).windows[0]?.resetsAt).toBeUndefined();
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  // Oracle: keep descriptions, measured resets, and spent buckets.
-  it.effect("keeps summary resets with a description, a distant reset, or no quota left", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-21T10:16:04Z")));
-      const { probe } = yield* fixture({
-        summary: {
-          buckets: [
-            {
-              bucketId: "described",
-              window: "5h",
-              remainingFraction: 1,
-              description: "Reported reset",
-              resetTime: "2026-10-21T15:16:04Z",
-            },
-            {
-              bucketId: "distant",
-              window: "weekly",
-              remainingFraction: 1,
-              resetTime: "2026-10-28T12:16:04Z",
-            },
-            {
-              bucketId: "spent",
-              window: "5h",
-              remainingFraction: 0,
-              resetTime: "2026-10-21T15:16:04Z",
-            },
-            {
-              bucketId: "overfull",
-              window: "5h",
-              remainingFraction: 1.01,
-              resetTime: "2026-10-21T15:16:04Z",
-            },
-            {
-              bucketId: "empty-description",
-              window: "5h",
-              remainingFraction: 1,
-              description: "",
-              resetTime: "2026-10-21T15:16:04Z",
-            },
-          ],
-        },
-      });
-      expect((yield* probe).windows.map(({ id, resetsAt }) => ({ id, resetsAt }))).toEqual([
-        { id: "described", resetsAt: "2026-10-21T15:16:04.000Z" },
-        { id: "empty-description", resetsAt: "2026-10-21T15:16:04.000Z" },
-        { id: "overfull", resetsAt: "2026-10-21T15:16:04.000Z" },
-        { id: "spent", resetsAt: "2026-10-21T15:16:04.000Z" },
-        { id: "distant", resetsAt: "2026-10-28T12:16:04.000Z" },
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  // Oracle: the 60-second tolerance applies to both known window lengths.
-  it.effect("omits summary resets 59 seconds away but keeps resets 61 seconds away", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-21T10:16:04Z")));
-      const { probe } = yield* fixture({
-        summary: {
-          buckets: [
-            {
-              bucketId: "5h-before",
-              window: "5h",
-              remainingFraction: 1,
-              resetTime: "2026-10-21T15:15:05Z",
-            },
-            {
-              bucketId: "5h-after",
-              window: "5h",
-              remainingFraction: 1,
-              resetTime: "2026-10-21T15:17:05Z",
-            },
-            {
-              bucketId: "5h-edge",
-              window: "5h",
-              remainingFraction: 1,
-              resetTime: "2026-10-21T15:17:04Z",
-            },
-            {
-              bucketId: "weekly-after",
-              window: "weekly",
-              remainingFraction: 1,
-              resetTime: "2026-10-28T10:17:03Z",
-            },
-            {
-              bucketId: "weekly-before",
-              window: "weekly",
-              remainingFraction: 1,
-              resetTime: "2026-10-28T10:15:03Z",
-            },
-            {
-              bucketId: "weekly-edge",
-              window: "weekly",
-              remainingFraction: 1,
-              resetTime: "2026-10-28T10:15:04Z",
-            },
-          ],
-        },
-      });
-      expect((yield* probe).windows.map(({ id, resetsAt }) => ({ id, resetsAt }))).toEqual([
-        { id: "5h-after", resetsAt: "2026-10-21T15:17:05.000Z" },
-        { id: "5h-before", resetsAt: undefined },
-        { id: "5h-edge", resetsAt: undefined },
-        { id: "weekly-after", resetsAt: undefined },
-        { id: "weekly-before", resetsAt: "2026-10-28T10:15:03.000Z" },
-        { id: "weekly-edge", resetsAt: undefined },
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  // Oracle: workspace sign-ins are metered on cloudcode-pa, so its reading wins even when less used.
-  it.effect("reports a business account's quota from the endpoint it is metered on", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-21T10:16:04Z")));
-      const { probe } = yield* fixture({
-        authMethod: "oauth-business",
-        summaryByHost: {
-          "daily-cloudcode-pa.googleapis.com": {
-            buckets: [
-              {
-                bucketId: "3p-5h",
-                window: "5h",
-                remainingFraction: 1,
-                resetTime: "2026-10-21T15:16:04Z",
-              },
-              {
-                bucketId: "3p-weekly",
-                window: "weekly",
-                remainingFraction: 0.5,
-                resetTime: "2026-10-27T10:16:04Z",
-              },
+  it.effect(
+    "reads agy usage from the instance profile without credentials in the environment",
+    () =>
+      Effect.gen(function* () {
+        const { probe, runs, profileDirectory, path } = yield* fixture();
+        const limits = yield* probe;
+        expect(runs).toEqual([
+          {
+            command: "agy",
+            args: [
+              "--gemini_dir",
+              profileDirectory,
+              "--app_data_dir",
+              "antigravity-usage",
+              "usage",
+              "--json",
             ],
+            cwd: path.join(profileDirectory, "antigravity-usage"),
+            env: { PATH: "bin", MISE_OFFLINE: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
           },
-          "cloudcode-pa.googleapis.com": {
-            buckets: [
-              {
-                bucketId: "3p-5h",
-                window: "5h",
-                remainingFraction: 0.5,
-                resetTime: "2026-10-21T13:16:04Z",
-              },
-              {
-                bucketId: "3p-weekly",
-                window: "weekly",
-                remainingFraction: 1,
-                resetTime: "2026-10-28T10:16:04Z",
-              },
-            ],
+        ]);
+        expect(limits.unavailable).toBeUndefined();
+        expect(limits.windows).toEqual([
+          {
+            id: "3p-5h",
+            label: "Claude & GPT (shared) · 5-hour",
+            kind: "session",
+            usedPercent: 0,
+            windowDurationMins: 300,
           },
-        },
+          {
+            id: "gemini-5h",
+            label: "Gemini · 5-hour",
+            kind: "session",
+            usedPercent: expect.closeTo(1.0066688, 5),
+            resetsAt: "2026-12-03T11:01:20.000Z",
+            windowDurationMins: 300,
+          },
+          {
+            id: "3p-weekly",
+            label: "Claude & GPT (shared) · Weekly",
+            kind: "weekly",
+            usedPercent: 0,
+            windowDurationMins: 10080,
+          },
+          {
+            id: "gemini-weekly",
+            label: "Gemini · Weekly",
+            kind: "weekly",
+            usedPercent: expect.closeTo(1.0016679, 5),
+            resetsAt: "2026-12-10T06:01:20.000Z",
+            windowDurationMins: 10080,
+          },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("labels Argon and Carbon apart, skips missing fractions, and clamps percentages", () =>
+    Effect.gen(function* () {
+      const { probe } = yield* fixture({
+        stdout: usageOutput([
+          {
+            name: "Gemini Argon",
+            buckets: [bucket("gemini-argon-5h", "5h", -0.5, "2026-11-14T08:41:35Z")],
+          },
+          { name: "Gemini Carbon", buckets: [bucket("gemini-carbon-weekly", "weekly", 1.5)] },
+          { name: "Other", buckets: [bucket("other-daily", "daily", undefined)] },
+        ]),
       });
       expect((yield* probe).windows).toEqual([
         {
-          id: "3p-5h",
-          label: "Claude & GPT (shared) · 5-hour",
+          id: "gemini-argon-5h",
+          label: "Gemini Argon · 5-hour",
           kind: "session",
-          usedPercent: 50,
+          usedPercent: 100,
+          resetsAt: "2026-11-14T08:41:35.000Z",
           windowDurationMins: 300,
-          resetsAt: "2026-10-21T13:16:04.000Z",
         },
         {
-          id: "3p-weekly",
-          label: "Claude & GPT (shared) · Weekly",
+          id: "gemini-carbon-weekly",
+          label: "Gemini Carbon · Weekly",
           kind: "weekly",
           usedPercent: 0,
           windowDurationMins: 10080,
         },
       ]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  // Oracle: model quotas have no evidence for the summary-only rule.
-  it.effect("keeps full model fallback resets even at a full window from the request", () =>
+  it.effect("explains how to see limits when agy cannot report them", () =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-21T10:16:04Z")));
-      const { probe } = yield* fixture({
-        summaryStatus: 404,
-        models: {
-          models: {
-            "gemini-a": {
-              quotaInfo: { remainingFraction: 1, resetTime: "2026-10-21T15:16:04Z" },
-              weeklyQuotaInfo: { remainingFraction: 1, resetTime: "2026-10-28T10:16:04Z" },
-            },
+      const cases = [
+        {
+          options: {
+            exitCode: 1,
+            stderr:
+              "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n",
           },
-        },
-      });
-      expect(
-        (yield* probe).windows.map(({ id, resetsAt, windowDurationMins }) => ({
-          id,
-          resetsAt,
-          windowDurationMins,
-        })),
-      ).toEqual([
-        { id: "gemini-weekly", resetsAt: "2026-10-28T10:16:04.000Z", windowDurationMins: 10080 },
-        { id: "gemini-quota", resetsAt: "2026-10-21T15:16:04.000Z", windowDurationMins: undefined },
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("labels the Gemini Argon bucket separately and probes as the ACP client", () =>
-    Effect.gen(function* () {
-      // A real account's summary for the ACP client, with descriptions trimmed.
-      const { probe, requests } = yield* fixture({
-        summary: {
-          groups: [
-            {
-              buckets: [
-                {
-                  bucketId: "gemini-weekly",
-                  displayName: "Weekly Limit Remaining",
-                  window: "weekly",
-                  resetTime: "2026-11-01T20:07:26Z",
-                  description: "You have used some of your weekly limit.",
-                  remainingFraction: 0.9999131,
-                },
-                {
-                  bucketId: "gemini-5h",
-                  displayName: "Five Hour Limit Remaining",
-                  window: "5h",
-                  resetTime: "2026-10-26T09:05:01Z",
-                  remainingFraction: 1,
-                },
-              ],
-              displayName: "Gemini Models",
-              description: "Models within this group: Gemini Flash, Gemini Pro",
-            },
-            {
-              buckets: [
-                {
-                  bucketId: "3p-weekly",
-                  displayName: "Weekly Limit Remaining",
-                  window: "weekly",
-                  resetTime: "2026-11-02T04:05:01Z",
-                  remainingFraction: 1,
-                },
-                {
-                  bucketId: "3p-5h",
-                  displayName: "Five Hour Limit Remaining",
-                  window: "5h",
-                  resetTime: "2026-10-26T09:05:01Z",
-                  remainingFraction: 1,
-                },
-              ],
-              displayName: "Claude and GPT models",
-              description: "Models within this group: Claude Opus, Claude Sonnet, GPT-OSS",
-            },
-            {
-              buckets: [
-                {
-                  bucketId: "gemini-argon-wtu-weekly",
-                  displayName: "Gemini 4 Argon Weekly Limit",
-                  window: "weekly",
-                  resetTime: "2026-10-31T21:27:15Z",
-                  description: "You have used some of your weekly limit.",
-                  remainingFraction: 0.78405213,
-                },
-              ],
-              displayName: "Gemini 4 Argon",
-              description: "For paid Pro plans, Argon quota is separate.",
-            },
-          ],
-          description: "Within each group, models share a weekly limit and a 5-hour limit.",
-        },
-      });
-      const limits = yield* probe;
-      expect(
-        limits.windows.map(({ id, label, usedPercent, resetsAt }) => ({
-          id,
-          label,
-          usedPercent: Math.round(usedPercent),
-          resetsAt,
-        })),
-      ).toEqual([
-        {
-          id: "3p-5h",
-          label: "Claude & GPT (shared) · 5-hour",
-          usedPercent: 0,
-          resetsAt: "2026-10-26T09:05:01.000Z",
+          reason: "unsupported",
+          message: "Sign in with Google to see Antigravity limits.",
+          spawned: true,
         },
         {
-          id: "gemini-5h",
-          label: "Gemini · 5-hour",
-          usedPercent: 0,
-          resetsAt: "2026-10-26T09:05:01.000Z",
+          options: { exitCode: 2, stderr: 'Error: unexpected argument "usage".\n' },
+          reason: "unsupported",
+          message: "Update the Antigravity CLI to 1.5.22 or newer to see limits.",
+          spawned: true,
         },
         {
-          id: "3p-weekly",
-          label: "Claude & GPT (shared) · Weekly",
-          usedPercent: 0,
-          resetsAt: "2026-11-02T04:05:01.000Z",
+          options: { executable: { version: "1.5.13" } },
+          reason: "unsupported",
+          message: "Update the Antigravity CLI to 1.5.22 or newer to see limits.",
+          spawned: false,
         },
         {
-          id: "gemini-argon-wtu-weekly",
-          label: "Gemini 4 Argon · Weekly",
-          usedPercent: 22,
-          resetsAt: "2026-10-31T21:27:15.000Z",
+          options: { executable: { harnessPath: "harness" } },
+          reason: "unsupported",
+          message: "Update the Antigravity CLI to 1.5.22 or newer to see limits.",
+          spawned: false,
         },
         {
-          id: "gemini-weekly",
-          label: "Gemini · Weekly",
-          usedPercent: 0,
-          resetsAt: "2026-11-01T20:07:26.000Z",
+          options: { authMethod: "gemini-api-key" as const },
+          reason: "unsupported",
+          message: undefined,
+          spawned: false,
         },
-      ]);
-      const quotaRequests = requests.filter((request) =>
-        request.url.endsWith(":retrieveUserQuotaSummary"),
-      );
-      expect(quotaRequests.length).toBeGreaterThan(0);
-      for (const request of quotaRequests) {
-        expect(request.userAgent).toMatch(/^antigravity\/hub\/2\.24\.0 /);
+        {
+          options: { exitCode: 1, stderr: "boom" },
+          reason: "probeFailed",
+          message: "Could not read Antigravity limits. Refresh provider status to retry.",
+          spawned: true,
+        },
+        {
+          options: { stdout: "not json" },
+          reason: "probeFailed",
+          message: "Could not read Antigravity limits. Refresh provider status to retry.",
+          spawned: true,
+        },
+        {
+          options: { stdout: usageOutput([]) },
+          reason: "probeFailed",
+          message: "Antigravity did not return usable quota information.",
+          spawned: true,
+        },
+      ];
+      for (const { options, reason, message, spawned } of cases) {
+        const { probe, runs } = yield* fixture(options);
+        const limits = yield* probe;
+        expect(limits.windows).toEqual([]);
+        expect(limits.unavailable).toEqual({ reason, ...(message ? { message } : {}) });
+        expect(runs.length > 0).toBe(spawned);
       }
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("reports separate Gemini and shared Claude/GPT five-hour and weekly limits", () =>
-    Effect.gen(function* () {
-      const { probe, requests } = yield* fixture();
-      const limits = yield* probe;
-      expect(limits.windows).toHaveLength(4);
-      expect(limits.unavailable).toBeUndefined();
-      expect(limits.credentialFingerprint).toMatch(/^[0-9a-f]{64}$/);
-      const byId = new Map(limits.windows.map((window) => [window.id, window]));
-      expect(byId.get("gemini-weekly")?.usedPercent).toBeCloseTo(4);
-      expect(byId.get("gemini-5h")?.usedPercent).toBeCloseTo(9);
-      expect(byId.get("3p-weekly")).toMatchObject({
-        label: "Claude & GPT (shared) · Weekly",
-        kind: "weekly",
-        usedPercent: 100,
-        windowDurationMins: 10080,
-        resetsAt: "2026-10-10T15:28:22.000Z",
-      });
-      expect(byId.get("3p-5h")).toMatchObject({ kind: "session", windowDurationMins: 300 });
-      expect(byId.get("3p-5h")?.usedPercent).toBeCloseTo(56);
-      yield* probe;
-      expect(requests.filter((request) => request.url.endsWith("/token"))).toHaveLength(1);
-      expect(
-        requests.filter((request) => request.url.endsWith(":retrieveUserQuotaSummary")),
-      ).toHaveLength(4);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("merges quota groups that only one endpoint reports", () =>
-    Effect.gen(function* () {
-      const { probe } = yield* fixture({
-        summaryByHost: {
-          // The daily endpoint can omit Gemini while the other endpoint returns all groups.
-          "daily-cloudcode-pa.googleapis.com": {
-            groups: [
-              {
-                displayName: "Claude and GPT models",
-                buckets: [
-                  { bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.5 },
-                  { bucketId: "3p-5h", window: "5h", remainingFraction: 0.3 },
-                ],
-              },
-            ],
-          },
-        },
-      });
-      const limits = yield* probe;
-      expect(limits.windows.map((window) => window.id).toSorted()).toEqual([
-        "3p-5h",
-        "3p-weekly",
-        "gemini-5h",
-        "gemini-weekly",
-      ]);
-      const byId = new Map(limits.windows.map((window) => [window.id, window]));
-      expect(byId.get("gemini-weekly")?.label).toBe("Gemini · Weekly");
-      expect(byId.get("3p-5h")?.usedPercent).toBeCloseTo(70);
-      expect(byId.get("3p-weekly")?.usedPercent).toBe(50);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  // Oracle: reported payloads for a personal sign-in, whose runtime meters on the daily endpoint.
-  it.effect("reports a personal account's quota from the daily endpoint it is metered on", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-07T12:00:00Z")));
-      const argon = (remainingFraction: number, resetTime: string) => ({
-        groups: [
-          {
-            displayName: "Gemini 4 Argon",
-            buckets: [
-              {
-                bucketId: "gemini-argon-wtu-weekly",
-                window: "weekly",
-                remainingFraction,
-                resetTime,
-              },
-            ],
-          },
-        ],
-      });
-      const { probe } = yield* fixture({
-        authMethod: "oauth-personal",
-        summaryByHost: {
-          "daily-cloudcode-pa.googleapis.com": argon(0.8623059, "2026-11-14T08:41:35Z"),
-          "cloudcode-pa.googleapis.com": argon(0, "2026-11-08T18:27:14Z"),
-        },
-      });
-      expect((yield* probe).windows).toEqual([
-        expect.objectContaining({
-          id: "gemini-argon-wtu-weekly",
-          usedPercent: expect.closeTo(13.77, 2),
-          resetsAt: "2026-11-14T08:41:35.000Z",
-        }),
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("labels Argon and Carbon quotas apart from the default Gemini quota", () =>
-    Effect.gen(function* () {
-      const { probe } = yield* fixture({
-        summary: {
-          groups: [
-            ...summary.groups,
-            {
-              displayName: "Gemini 4 Argon",
-              buckets: [
-                { bucketId: "gemini-argon-wtu-weekly", window: "weekly", remainingFraction: 0.6 },
-              ],
-            },
-            {
-              displayName: "Gemini 4 Carbon",
-              buckets: [
-                { bucketId: "gemini-carbon-wtu-weekly", window: "weekly", remainingFraction: 0.4 },
-              ],
-            },
-            {
-              displayName: " ",
-              buckets: [{ bucketId: "gemini-carbon-5h", window: "5h", remainingFraction: 0.8 }],
-            },
-          ],
-        },
-      });
-      const limits = yield* probe;
-      const byId = new Map(limits.windows.map((window) => [window.id, window]));
-      expect(byId.get("gemini-weekly")?.label).toBe("Gemini · Weekly");
-      expect(byId.get("gemini-argon-wtu-weekly")?.label).toBe("Gemini 4 Argon · Weekly");
-      expect(byId.get("gemini-carbon-wtu-weekly")?.label).toBe("Gemini 4 Carbon · Weekly");
-      expect(byId.get("gemini-carbon-5h")?.label).toBe("Gemini Carbon · 5-hour");
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("keeps one endpoint's quotas when the other fails", () =>
-    Effect.gen(function* () {
-      const { probe } = yield* fixture({
-        summaryStatusByHost: { "daily-cloudcode-pa.googleapis.com": 503 },
-      });
-      const limits = yield* probe;
-      expect(limits.unavailable).toBeUndefined();
-      expect(limits.windows).toHaveLength(4);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("re-reads changed credentials and clears cached access after sign-out", () =>
-    Effect.gen(function* () {
-      const { probe, clear, requests, writeToken, tokenPath } = yield* fixture();
-      const first = yield* probe;
-      yield* writeToken("refresh-b");
-      const second = yield* probe;
-      expect(second.credentialFingerprint).not.toBe(first.credentialFingerprint);
-      expect(requests.filter((request) => request.url.endsWith("/token"))).toHaveLength(2);
-      yield* (yield* FileSystem.FileSystem).remove(tokenPath);
-      expect((yield* probe).unavailable?.reason).toBe("unsupported");
-      yield* writeToken("refresh-b");
-      yield* probe;
-      expect(requests.filter((request) => request.url.endsWith("/token"))).toHaveLength(3);
-      yield* clear;
-      yield* probe;
-      expect(requests.filter((request) => request.url.endsWith("/token"))).toHaveLength(4);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("names one Google account the same way from every sign-in", () =>
-    Effect.gen(function* () {
-      const read = (refreshToken: string, userId: string) =>
-        fixture({ refreshToken, userId }).pipe(Effect.flatMap((usage) => usage.probe));
-      const machineA = yield* read("refresh-a", "google-user-1");
-      const machineB = yield* read("refresh-b", "google-user-1");
-      const otherAccount = yield* read("refresh-c", "google-user-2");
-      expect(machineA.credentialFingerprint).toMatch(/^[0-9a-f]{64}$/);
-      expect(machineB.credentialFingerprint).toBe(machineA.credentialFingerprint);
-      expect(otherAccount.credentialFingerprint).not.toBe(machineA.credentialFingerprint);
-      expect(JSON.stringify(machineA)).not.toMatch(/google-user-1|someone@example.com/);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("falls back to model quotas without inventing a window duration", () =>
-    Effect.gen(function* () {
-      const { probe } = yield* fixture({
-        summaryStatus: 404,
-        models: {
-          models: {
-            "gemini-a": {
-              modelProvider: "MODEL_PROVIDER_GOOGLE",
-              quotaInfo: { remainingFraction: 0.8, resetTime: "2026-10-10T12:00:00Z" },
-            },
-            "gemini-b": {
-              modelProvider: "MODEL_PROVIDER_GOOGLE",
-              quotaInfo: { remainingFraction: 0.6, resetTime: "2026-10-10T12:00:00Z" },
-            },
-            "claude-a": { quotaInfo: { remainingFraction: 0.2 } },
-          },
-        },
-      });
-      const limits = yield* probe;
-      expect(limits.windows).toHaveLength(2);
-      expect(limits.windows.find((window) => window.id === "gemini-quota")?.usedPercent).toBe(40);
-      expect(
-        limits.windows.every(
-          (window) => window.kind === "other" && window.windowDurationMins === undefined,
-        ),
-      ).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("skips disabled and missing fractions and clamps valid percentages", () =>
-    Effect.gen(function* () {
-      const { probe } = yield* fixture({
-        summary: {
-          buckets: [
-            { bucketId: "disabled", remainingFraction: 0, disabled: true },
-            { bucketId: "missing", resetTime: "2026-10-10T12:00:00Z" },
-            { bucketId: "gemini-5h", window: "5h", remainingFraction: 2, resetTime: "invalid" },
-          ],
-        },
-      });
-      expect((yield* probe).windows).toEqual([
-        {
-          id: "gemini-5h",
-          kind: "session",
-          label: "Gemini · 5-hour",
-          usedPercent: 0,
-          windowDurationMins: 300,
-        },
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("returns a safe failure when OAuth refresh fails", () =>
-    Effect.gen(function* () {
-      const { probe } = yield* fixture({ tokenStatus: 401 });
-      const limits = yield* probe;
-      expect(limits.windows).toEqual([]);
-      expect(limits.unavailable?.reason).toBe("probeFailed");
-      expect(JSON.stringify(limits)).not.toMatch(/client-secret|refresh-a|access-token/);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("does not make network requests for API keys or missing sign-ins", () =>
-    Effect.gen(function* () {
-      for (const options of [{ authMethod: "gemini-api-key" as const }, { missingToken: true }]) {
-        const { probe, requests } = yield* fixture(options);
-        expect((yield* probe).unavailable?.reason).toBe("unsupported");
-        expect(requests).toEqual([]);
-      }
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
