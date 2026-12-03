@@ -109,10 +109,11 @@ function Files.import(args)
 		end
 	end
 	local undo = nil
-	if Undo.requested(args) then
+	local undoKey = Undo.requested(args)
+	if undoKey then
 		undo = {}
 		for _, instance in attached do
-			table.insert(undo, { kind = "created", ref = Util.refOf(instance), path = Util.pathOf(instance), className = instance.ClassName })
+			table.insert(undo, Undo.created(undoKey, instance))
 		end
 	end
 	return {

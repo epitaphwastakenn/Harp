@@ -60,6 +60,23 @@ local function drop(key: string, token: string)
 	end
 end
 
+local createdBy = setmetatable({}, { __mode = "k" })
+
+function Undo.created(key: string, instance: Instance)
+	createdBy[instance] = key
+	return { kind = "created", ref = Util.refOf(instance), path = Util.pathOf(instance), className = instance.ClassName }
+end
+
+local function foreignInside(key: string, instance: Instance): Instance?
+	for _, descendant in instance:GetDescendants() do
+		local owner = createdBy[descendant]
+		if owner ~= nil and owner ~= key then
+			return descendant
+		end
+	end
+	return nil
+end
+
 function Undo.requested(args): string?
 	local key = args and args.captureUndo
 	return if type(key) == "string" and key ~= "" then key else nil
@@ -70,8 +87,11 @@ function Undo.hold(key: string, instance: Instance, parent: Instance?): string
 	return keep(key, { instance = instance, parent = origin, parentPath = Util.pathOf(origin) })
 end
 
-function Undo.journal(key: string, actions): string
-	return keep(key, { actions = actions })
+function Undo.journal(key: string, actions, made): string
+	for _, instance in made or {} do
+		createdBy[instance] = key
+	end
+	return keep(key, { actions = actions, made = made or {} })
 end
 
 local SIMPLE = { number = true, string = true, boolean = true }
@@ -289,6 +309,12 @@ local function restoreHeld(key: string, entry)
 	if parent == nil then
 		return "skipped", "its parent no longer exists"
 	end
+	for _, sibling in parent:GetChildren() do
+		local owner = createdBy[sibling]
+		if owner ~= nil and owner ~= key and sibling.Name == instance.Name and sibling.ClassName == instance.ClassName then
+			return "skipped", "another agent put " .. Util.pathOf(sibling) .. " in its place since"
+		end
+	end
 	local ok, err = pcall(function()
 		instance.Parent = parent
 	end)
@@ -321,10 +347,14 @@ local function resolveCreated(entry): Instance?
 	return found
 end
 
-local function restoreCreated(entry)
+local function restoreCreated(key: string, entry)
 	local instance = resolveCreated(entry)
 	if instance == nil or instance.Parent == nil then
 		return "restored", nil
+	end
+	local foreign = foreignInside(key, instance)
+	if foreign ~= nil then
+		return "skipped", "another agent added " .. Util.pathOf(foreign) .. " inside it since"
 	end
 	local ok, err = pcall(function()
 		instance.Parent = nil
@@ -339,6 +369,12 @@ local function restoreJournal(key: string, entry)
 	local item = take(key, entry.token)
 	if item == nil then
 		return "skipped", "Studio no longer remembers this build (the plugin reloaded, or the thread made more than " .. MAX_PER_KEY .. " changes)"
+	end
+	for _, instance in item.made do
+		local foreign = if instance.Parent ~= nil then foreignInside(key, instance) else nil
+		if foreign ~= nil then
+			return "skipped", "another agent added " .. Util.pathOf(foreign) .. " inside what it built"
+		end
 	end
 	for _, action in item.actions do
 		if action.holds ~= nil then
@@ -372,7 +408,7 @@ local function restoreOne(key: string, entry)
 	elseif kind == "deleted" then
 		return restoreHeld(key, entry)
 	elseif kind == "created" then
-		return restoreCreated(entry)
+		return restoreCreated(key, entry)
 	elseif kind == "journal" then
 		return restoreJournal(key, entry)
 	end

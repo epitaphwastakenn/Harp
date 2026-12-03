@@ -89,6 +89,22 @@ local inFlight = {}
 local answered = {}
 local answeredOrder = {}
 local mutationBusy = false
+local mutationQueue = {}
+
+local function acquireMutation(deadline: number?): boolean
+	local ticket = {}
+	table.insert(mutationQueue, ticket)
+	while mutationBusy or mutationQueue[1] ~= ticket do
+		if deadline ~= nil and os.clock() > deadline then
+			table.remove(mutationQueue, table.find(mutationQueue, ticket))
+			return false
+		end
+		task.wait()
+	end
+	table.remove(mutationQueue, 1)
+	mutationBusy = true
+	return true
+end
 
 function Router.inFlightIds()
 	local ids = {}
@@ -124,7 +140,7 @@ local function refusal(endpoint: string, tool: string?)
 end
 
 -- Runs one endpoint in this DataModel, with the toggles applied. Used by the client broker too.
-function Router.runLocal(endpoint: string, data)
+function Router.runLocal(endpoint: string, data, deadline: number?)
 	local blocked = refusal(endpoint)
 	if blocked then
 		return { error = blocked, errorCode = "refused_in_studio" }
@@ -136,10 +152,14 @@ function Router.runLocal(endpoint: string, data)
 	local mutating = MUTATING[endpoint] == true
 	-- One mutation at a time per DataModel; reads run alongside.
 	if mutating then
-		while mutationBusy do
-			task.wait()
+		if not acquireMutation(deadline) then
+			return { error = "Another agent's change kept Studio busy until this request timed out, so it did not run. Try again.", errorCode = "studio_busy" }
 		end
-		mutationBusy = true
+		local stopped = refusal(endpoint)
+		if stopped then
+			mutationBusy = false
+			return { error = stopped, errorCode = "refused_in_studio" }
+		end
 	end
 	local ok, result = xpcall(handler, function(err)
 		return debug.traceback(tostring(err), 2)
@@ -178,6 +198,7 @@ function Router.dispatch(message, send: (string, any) -> ())
 		state = "running",
 		peer = if message.logicalId then "client" else nil,
 	}
+	local deadline = if type(meta.timeoutMs) == "number" then entry.startedAt + math.max(meta.timeoutMs / 1000 - 1, 0.5) else nil
 	inFlight[id] = true
 	State.inFlight += 1
 	State.recordActivity(entry)
@@ -187,12 +208,12 @@ function Router.dispatch(message, send: (string, any) -> ())
 			local blocked = refusal(endpoint, meta.tool)
 			response = if blocked
 				then { error = blocked, errorCode = "refused_in_studio" }
-				else Broker.forward(message.logicalId, endpoint, message.data)
+				else Broker.forward(message.logicalId, endpoint, Broker.withBudget(message.data, deadline))
 		else
 			local blocked = refusal(endpoint, meta.tool)
 			response = if blocked
 				then { error = blocked, errorCode = "refused_in_studio" }
-				else Router.runLocal(endpoint, message.data)
+				else Router.runLocal(endpoint, message.data, deadline)
 		end
 		entry.durationMs = math.floor((os.clock() - entry.startedAt) * 1000)
 		entry.state = if response.error ~= nil or response.success == false then "error" else "ok"

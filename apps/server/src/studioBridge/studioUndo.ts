@@ -415,15 +415,6 @@ export const makeStudioUndo = Effect.gen(function* () {
           );
         }
       }
-      const lease = yield* evidence.claimWrite({
-        place: placeKey(peer.success),
-        threadId: input.threadId,
-      });
-      if (!lease.ok) {
-        return unavailable(
-          "Another Harp thread is changing this place. Try again when it finishes.",
-        );
-      }
     }
     const run = yield* walkUndo(plan, {
       restoreFile,
@@ -449,14 +440,5 @@ export const makeStudioUndo = Effect.gen(function* () {
     } satisfies StudioUndoResult;
   });
 
-  const revert = (input: {
-    readonly threadId: string;
-    readonly runId?: string | undefined;
-    readonly fromAgent: boolean;
-  }) =>
-    performRevert(input).pipe(
-      Effect.ensuring(input.fromAgent ? Effect.void : evidence.releaseWrite(input.threadId)),
-    );
-
-  return { preview, revert };
+  return { preview, revert: performRevert };
 });

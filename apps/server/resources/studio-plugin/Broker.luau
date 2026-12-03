@@ -135,6 +135,15 @@ function Broker.forward(logicalId: string, endpoint: string, data)
 	}
 end
 
+function Broker.withBudget(data, deadline: number?)
+	local copy = table.clone(if type(data) == "table" then data else {})
+	if deadline ~= nil then
+		local asked = tonumber(copy.__timeout) or DEFAULT_TIMEOUT
+		copy.__timeout = math.max(math.min(asked, deadline - os.clock()), 1)
+	end
+	return copy
+end
+
 -- Client side ---------------------------------------------------------------------------------
 
 function Broker.startClient(handle: (string, any) -> any)
@@ -149,7 +158,9 @@ function Broker.startClient(handle: (string, any) -> any)
 				if not Broker.CLIENT_ENDPOINTS[endpoint] then
 					response = { error = "Playtest clients do not serve " .. tostring(endpoint) }
 				else
-					local ok, result = pcall(handle, endpoint, if type(data) == "table" then data else {})
+					local args = if type(data) == "table" then data else {}
+					local budget = math.clamp(tonumber(args.__timeout) or DEFAULT_TIMEOUT, 1, 120)
+					local ok, result = pcall(handle, endpoint, args, os.clock() + math.max(budget - 1, 0.5))
 					response = if ok then result else { error = "The Studio plugin failed in the client: " .. tostring(result) }
 				end
 				event:FireServer(relayId, response)

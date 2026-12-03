@@ -358,11 +358,12 @@ function Instances.create(args)
 		})
 	end
 	local undo = nil
-	if Undo.requested(args) then
+	local undoKey = Undo.requested(args)
+	if undoKey then
 		local refs = {}
 		for _, entry in made do
 			if entry.instance.Parent ~= nil then
-				table.insert(refs, { kind = "created", ref = Util.refOf(entry.instance), path = Util.pathOf(entry.instance), className = entry.instance.ClassName })
+				table.insert(refs, Undo.created(undoKey, entry.instance))
 			end
 		end
 		undo = refs

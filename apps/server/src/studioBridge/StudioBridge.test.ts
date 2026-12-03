@@ -52,7 +52,7 @@ describe("StudioBridge", () => {
       expect(request).toMatchObject({
         endpoint: "place-info",
         data: { x: 1 },
-        meta: { tool: "get_place_info" },
+        meta: { tool: "get_place_info", timeoutMs: 30_000 },
       });
       expect(
         yield* bridge.respond({ requestId: request!.requestId, payload: { placeName: "Obby" } }),

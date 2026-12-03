@@ -14,6 +14,7 @@ import * as StudioBridge from "../studioBridge/StudioBridge.ts";
 import {
   policyFromControls,
   studioControlsMetaKey,
+  studioFamilyMetaKey,
   studioWorkspaceMetaKey,
 } from "../studioBridge/studioControls.ts";
 import {
@@ -113,6 +114,10 @@ const callPolicyLayer = Layer.effect(
             _tag: "Allow",
             meta: {
               [studioControlsMetaKey]: policyFromControls(shell.studioControls),
+              [studioFamilyMetaKey]:
+                shell.lineage.relationshipToParent === "fork"
+                  ? thread.threadId
+                  : shell.lineage.rootThreadId,
               ...(workspaceRoot === undefined ? {} : { [studioWorkspaceMetaKey]: workspaceRoot }),
             },
           } as const;

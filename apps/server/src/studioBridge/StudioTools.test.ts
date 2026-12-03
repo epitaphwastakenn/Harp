@@ -615,6 +615,41 @@ describe("script tools in a Rojo workspace", () => {
     }).pipe(Effect.scoped, Effect.provide(rojoLayer)),
   );
 
+  it.effect("keeps both edits when two threads edit one synced file at once", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tools = yield* StudioTools.StudioTools;
+      const root = yield* makeWorkspace("print('a')\nprint('z')\n");
+      let studio = "print('a')\nprint('z')\n";
+      const plugin = yield* fakePlugin((endpoint, data) => {
+        if (endpoint === "set-script-source") {
+          studio = data.source;
+          return { success: true, revision: `r:${studio}` };
+        }
+        return {
+          path: "game.ServerScriptService.Main",
+          rawSource: studio,
+          revision: `r:${studio}`,
+        };
+      });
+      const edit = (threadId: string, from: string, to: string) =>
+        tools.call(
+          "edit_script",
+          { path: "game.ServerScriptService.Main", edits: [{ old_string: from, new_string: to }] },
+          { workspaceRoot: root, threadId },
+        );
+      const results = yield* Effect.all(
+        [edit("a", "print('a')", "print('b')"), edit("b", "print('z')", "print('y')")],
+        { concurrency: "unbounded" },
+      );
+      expect(results.map((result) => result.isError)).toEqual([undefined, undefined]);
+      expect(yield* fs.readFileString(`${root}/src/server/Main.server.luau`)).toBe(
+        "print('b')\nprint('y')\n",
+      );
+      yield* Fiber.interrupt(plugin.fiber);
+    }).pipe(Effect.scoped, Effect.provide(rojoLayer)),
+  );
+
   it.effect("leaves scripts that are not in files to Studio", () =>
     Effect.gen(function* () {
       const tools = yield* StudioTools.StudioTools;

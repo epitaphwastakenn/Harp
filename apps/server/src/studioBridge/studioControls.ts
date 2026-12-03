@@ -4,6 +4,7 @@ import { errorResult, type StudioToolResult } from "./toolResult.ts";
 
 export const studioControlsMetaKey = "sealcode/studioControls";
 export const studioWorkspaceMetaKey = "sealcode/workspaceRoot";
+export const studioFamilyMetaKey = "sealcode/threadFamily";
 
 export interface StudioExcludedPlace {
   readonly placeKey: string;

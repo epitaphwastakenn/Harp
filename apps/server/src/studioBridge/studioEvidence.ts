@@ -6,8 +6,6 @@ import * as Layer from "effect/Layer";
 
 import type { StudioRisk } from "./StudioTools.ts";
 
-export const leaseIdleMs = 10 * 60_000;
-
 const maxThreads = 200;
 const maxFinishedTurns = 20;
 const maxCallsPerTurn = 200;
@@ -51,7 +49,7 @@ const screenshotTools = new Set(["capture_screenshot", "capture_device_matrix"])
 const uiPattern =
   /StarterGui|PlayerGui|ScreenGui|SurfaceGui|BillboardGui|"(?:TextLabel|TextButton|TextBox|ImageLabel|ImageButton|Frame|ScrollingFrame|UIListLayout|UIGridLayout|UICorner|UIStroke|UIPadding|UIScale)"/;
 
-/** Whether a call can change the place's contents, which is what the per-place lease guards. */
+/** Whether a call can change the place's contents, which is what undo captures. */
 export const isPlaceWrite = (tool: string, risk: StudioRisk, args: Args): boolean => {
   if (risk === "read" || notPlaceWrites.has(tool)) return false;
   if (tool === "animation") return args.action === "create";
@@ -298,23 +296,9 @@ interface ThreadLedger {
   finished: Map<string, TurnRecord>;
 }
 
-interface Lease {
-  threadId: string;
-  at: number;
-}
-
-type LeaseDecision =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly holder: string; readonly holderTitle: string | undefined };
-
 export class StudioEvidence extends Context.Service<
   StudioEvidence,
   {
-    /** The first write to a place takes its lease; another thread holding it refuses the call. */
-    readonly claimWrite: (input: {
-      readonly place: string;
-      readonly threadId: string;
-    }) => Effect.Effect<LeaseDecision>;
     /** Records a finished call; the returned sequence number is where an undo slice attaches a snapshot. */
     readonly record: (input: {
       readonly threadId: string;
@@ -335,8 +319,6 @@ export class StudioEvidence extends Context.Service<
     }) => Effect.Effect<number>;
     /** Gives back reserved images that were not generated. */
     readonly releaseImages: (threadId: string, count: number) => Effect.Effect<void>;
-    /** Drops the leases a thread holds without ending its turn. */
-    readonly releaseWrite: (threadId: string) => Effect.Effect<void>;
     readonly undoSource: (input: {
       readonly threadId: string;
       readonly runId?: string | undefined;
@@ -347,7 +329,7 @@ export class StudioEvidence extends Context.Service<
     }) => Effect.Effect<void>;
     readonly isRunning: (threadId: string) => Effect.Effect<boolean>;
     readonly runStarted: (threadId: string, runId: string) => Effect.Effect<void>;
-    /** Closes the thread's open turn under `runId` and releases the leases the thread holds. */
+    /** Closes the thread's open turn under `runId`. */
     readonly runEnded: (threadId: string, runId: string) => Effect.Effect<void>;
     readonly threadDeleted: (threadId: string) => Effect.Effect<void>;
     readonly threadTitled: (threadId: string, title: string) => Effect.Effect<void>;
@@ -356,20 +338,13 @@ export class StudioEvidence extends Context.Service<
       readonly threadId: string;
       readonly runId: string;
     }) => Effect.Effect<StudioTurnEvidence>;
-    readonly leaseHolder: (place: string) => Effect.Effect<string | undefined>;
+    readonly threadTitle: (threadId: string) => Effect.Effect<string | undefined>;
   }
 >()("t3/studioBridge/studioEvidence") {}
 
 const make = Effect.sync(() => {
   const threads = new Map<string, ThreadLedger>();
-  const leases = new Map<string, Lease>();
   const titles = new Map<string, string>();
-
-  const releaseLeases = (threadId: string) => {
-    for (const [place, lease] of leases) {
-      if (lease.threadId === threadId) leases.delete(place);
-    }
-  };
 
   const ledgerOf = (threadId: string): ThreadLedger => {
     const existing = threads.get(threadId);
@@ -378,10 +353,7 @@ const make = Effect.sync(() => {
     threads.set(threadId, created);
     if (threads.size > maxThreads) {
       const oldest = threads.keys().next().value;
-      if (oldest !== undefined && oldest !== threadId) {
-        threads.delete(oldest);
-        releaseLeases(oldest);
-      }
+      if (oldest !== undefined && oldest !== threadId) threads.delete(oldest);
     }
     return created;
   };
@@ -396,23 +368,6 @@ const make = Effect.sync(() => {
     ledger.open = emptyTurn(undefined);
   };
 
-  const claimWrite = Effect.fn("StudioEvidence.claimWrite")(function* (input: {
-    readonly place: string;
-    readonly threadId: string;
-  }) {
-    const now = yield* Clock.currentTimeMillis;
-    const lease = leases.get(input.place);
-    if (lease !== undefined && lease.threadId !== input.threadId && now - lease.at < leaseIdleMs) {
-      return {
-        ok: false,
-        holder: lease.threadId,
-        holderTitle: titles.get(lease.threadId),
-      } as const;
-    }
-    leases.set(input.place, { threadId: input.threadId, at: now });
-    return { ok: true } as const;
-  });
-
   const record = Effect.fn("StudioEvidence.record")(function* (input: {
     readonly threadId: string;
     readonly call: Omit<FinishedCall, "at">;
@@ -422,7 +377,6 @@ const make = Effect.sync(() => {
   });
 
   return StudioEvidence.of({
-    claimWrite,
     record,
     attachSnapshot: Effect.fn("StudioEvidence.attachSnapshot")((input) =>
       Effect.sync(() => {
@@ -490,9 +444,6 @@ const make = Effect.sync(() => {
         if (open !== undefined) open.imageQuota = Math.max(0, open.imageQuota - count);
       }),
     ),
-    releaseWrite: Effect.fn("StudioEvidence.releaseWrite")((threadId) =>
-      Effect.sync(() => releaseLeases(threadId)),
-    ),
     runStarted: Effect.fn("StudioEvidence.runStarted")((threadId, runId) =>
       Effect.sync(() => {
         const ledger = ledgerOf(threadId);
@@ -506,13 +457,6 @@ const make = Effect.sync(() => {
     runEnded: Effect.fn("StudioEvidence.runEnded")((threadId, runId) =>
       Effect.sync(() => {
         const ledger = threads.get(threadId);
-        if (
-          ledger === undefined ||
-          ledger.open.runId === undefined ||
-          ledger.open.runId === runId
-        ) {
-          releaseLeases(threadId);
-        }
         if (ledger === undefined || ledger.finished.has(runId)) return;
         if (ledger.open.runId !== undefined && ledger.open.runId !== runId) return;
         if (ledger.open.calls.length === 0 && ledger.open.runId === undefined) return;
@@ -523,7 +467,6 @@ const make = Effect.sync(() => {
       Effect.sync(() => {
         threads.delete(threadId);
         titles.delete(threadId);
-        releaseLeases(threadId);
       }),
     ),
     threadTitled: Effect.fn("StudioEvidence.threadTitled")((threadId, title) =>
@@ -553,8 +496,8 @@ const make = Effect.sync(() => {
         return deriveEvidence(turn ?? emptyTurn(input.runId));
       }),
     ),
-    leaseHolder: Effect.fn("StudioEvidence.leaseHolder")((place) =>
-      Effect.sync(() => leases.get(place)?.threadId),
+    threadTitle: Effect.fn("StudioEvidence.threadTitle")((threadId) =>
+      Effect.sync(() => titles.get(threadId)),
     ),
   });
 });
