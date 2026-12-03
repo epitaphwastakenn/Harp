@@ -4,7 +4,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as TestClock from "effect/testing/TestClock";
 
 import { RobloxStudioConfig } from "../roblox/RobloxStudioConfig.ts";
 import * as RojoWorkspaces from "../roblox/RojoWorkspaces.ts";
@@ -143,24 +142,6 @@ describe("StudioEvidence ledger", () => {
     }).pipe(Effect.provide(Evidence.layer)),
   );
 
-  it.effect("lets one thread write a place at a time and frees it when the turn ends", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Evidence.StudioEvidence;
-      yield* ledger.threadTitled("a", "Obby combat");
-      expect(yield* ledger.claimWrite({ place: "place:1", threadId: "a" })).toEqual({ ok: true });
-      expect(yield* ledger.claimWrite({ place: "place:1", threadId: "a" })).toEqual({ ok: true });
-      expect(yield* ledger.claimWrite({ place: "place:1", threadId: "b" })).toEqual({
-        ok: false,
-        holder: "a",
-        holderTitle: "Obby combat",
-      });
-      expect(yield* ledger.claimWrite({ place: "place:2", threadId: "b" })).toEqual({ ok: true });
-      yield* ledger.runStarted("a", "run-1");
-      yield* ledger.runEnded("a", "run-1");
-      expect(yield* ledger.claimWrite({ place: "place:1", threadId: "b" })).toEqual({ ok: true });
-    }).pipe(Effect.provide(Evidence.layer)),
-  );
-
   it("treats only an applying find_and_replace_in_scripts as a place write", () => {
     expect(Evidence.isPlaceWrite("find_and_replace_in_scripts", "mutation", {})).toBe(false);
     expect(Evidence.isPlaceWrite("find_and_replace_in_scripts", "mutation", { dryRun: true })).toBe(
@@ -197,31 +178,6 @@ describe("StudioEvidence ledger", () => {
     }).pipe(Effect.provide(Evidence.layer)),
   );
 
-  it.effect("keeps a live run's lease when an older run ends and releases on demand", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Evidence.StudioEvidence;
-      yield* ledger.runStarted("a", "run-2");
-      yield* ledger.claimWrite({ place: "place:1", threadId: "a" });
-      yield* ledger.runEnded("a", "run-1");
-      expect((yield* ledger.claimWrite({ place: "place:1", threadId: "b" })).ok).toBe(false);
-      yield* ledger.releaseWrite("a");
-      expect((yield* ledger.claimWrite({ place: "place:1", threadId: "b" })).ok).toBe(true);
-    }).pipe(Effect.provide(Evidence.layer)),
-  );
-
-  it.effect("frees a place after ten idle minutes and when the holder is deleted", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Evidence.StudioEvidence;
-      yield* ledger.claimWrite({ place: "place:1", threadId: "a" });
-      yield* TestClock.adjust(Evidence.leaseIdleMs - 1);
-      expect((yield* ledger.claimWrite({ place: "place:1", threadId: "b" })).ok).toBe(false);
-      yield* TestClock.adjust(Evidence.leaseIdleMs + 1);
-      expect((yield* ledger.claimWrite({ place: "place:1", threadId: "b" })).ok).toBe(true);
-      yield* ledger.threadDeleted("b");
-      expect((yield* ledger.claimWrite({ place: "place:1", threadId: "c" })).ok).toBe(true);
-    }).pipe(Effect.provide(Evidence.layer)),
-  );
-
   it.effect("numbers recorded calls so an undo slice can attach snapshots to them", () =>
     Effect.gen(function* () {
       const ledger = yield* Evidence.StudioEvidence;
@@ -244,28 +200,34 @@ const layer = StudioTools.layer.pipe(
 const textOf = (result: { readonly content: ReadonlyArray<any> }) =>
   result.content[0].text as string;
 
-describe("Studio writes through the lease", () => {
-  it.effect("refuses a second thread's write, names the holder, and still allows reads", () =>
+const helloAs = (pluginSessionId: string, role: "edit" | "server") =>
+  Effect.gen(function* () {
+    const bridge = yield* StudioBridge.StudioBridge;
+    return yield* bridge.hello({
+      protocol: STUDIO_PROTOCOL_VERSION,
+      build: "test",
+      pluginSessionId,
+      instanceId: "anon:place",
+      role,
+      placeId: 0,
+      gameId: 0,
+      placeName: "Place",
+      dataModelName: "Place",
+      isRunning: role !== "edit",
+      studioVersion: "",
+      pluginHash: "h",
+      capabilities: [],
+      toggles: { paused: false, readOnly: false, allowLuau: true },
+    });
+  });
+
+describe("Studio shared by several threads", () => {
+  it.effect("lets a second thread write while another thread's turn is open", () =>
     Effect.gen(function* () {
       const tools = yield* StudioTools.StudioTools;
       const bridge = yield* StudioBridge.StudioBridge;
       const ledger = yield* Evidence.StudioEvidence;
-      const { sessionToken } = yield* bridge.hello({
-        protocol: STUDIO_PROTOCOL_VERSION,
-        build: "test",
-        pluginSessionId: "edit",
-        instanceId: "anon:place",
-        role: "edit",
-        placeId: 0,
-        gameId: 0,
-        placeName: "Place",
-        dataModelName: "Place",
-        isRunning: false,
-        studioVersion: "",
-        pluginHash: "h",
-        capabilities: [],
-        toggles: { paused: false, readOnly: false, allowLuau: true },
-      });
+      const { sessionToken } = yield* helloAs("edit", "edit");
       const plugin = yield* Effect.forever(
         Effect.gen(function* () {
           const messages = yield* bridge.poll({ sessionToken, inFlight: [], waitSeconds: 20 });
@@ -281,37 +243,85 @@ describe("Studio writes through the lease", () => {
           }
         }),
       ).pipe(Effect.forkChild);
-      yield* ledger.threadTitled("a", "Obby combat");
       yield* ledger.runStarted("a", "run-a");
+      yield* ledger.runStarted("b", "run-b");
       const write = yield* tools.call(
         "edit_script",
         { path: "game.A", edits: [{ old_string: "a", new_string: "b" }] },
         { threadId: "a" },
       );
       expect(write.isError).not.toBe(true);
-      const refused = yield* tools.call(
+      const second = yield* tools.call(
         "set_properties",
         { path: "game.Workspace.Part", properties: { Anchored: true } },
         { threadId: "b" },
       );
-      expect(refused.isError).toBe(true);
-      expect(textOf(refused)).toContain("place_busy");
-      expect(textOf(refused)).toContain("Obby combat");
-      const read = yield* tools.call("get_script_source", { path: "game.A" }, { threadId: "b" });
-      expect(read.isError).not.toBe(true);
+      expect(second.isError).not.toBe(true);
       expect(yield* ledger.evidence({ threadId: "a", runId: "run-a" })).toMatchObject({
         verdict: "unverified",
         scriptsWritten: 1,
         scriptsVerified: 1,
         issues: ["Scripts changed but no playtest ran"],
       });
-      yield* ledger.runEnded("a", "run-a");
-      const afterTurn = yield* tools.call(
-        "set_properties",
-        { path: "game.Workspace.Part", properties: { Anchored: true } },
+      expect((yield* ledger.evidence({ threadId: "b", runId: "run-b" })).scriptsWritten).toBe(0);
+      yield* Fiber.interrupt(plugin);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps other threads from stopping a playtest while its thread still works", () =>
+    Effect.gen(function* () {
+      const tools = yield* StudioTools.StudioTools;
+      const bridge = yield* StudioBridge.StudioBridge;
+      const ledger = yield* Evidence.StudioEvidence;
+      const { sessionToken } = yield* helloAs("edit", "edit");
+      const playServer = Effect.gen(function* () {
+        const server = yield* helloAs("server", "server");
+        yield* Effect.forever(
+          Effect.gen(function* () {
+            const messages = yield* bridge.poll({
+              sessionToken: server.sessionToken,
+              inFlight: [],
+              waitSeconds: 20,
+            });
+            for (const message of messages) {
+              if (message.kind !== "request") continue;
+              yield* bridge.bye(server.sessionToken);
+              yield* bridge.respond({ requestId: message.requestId, payload: { success: true } });
+            }
+          }),
+        ).pipe(Effect.forkChild);
+      });
+      const plugin = yield* Effect.forever(
+        Effect.gen(function* () {
+          const messages = yield* bridge.poll({ sessionToken, inFlight: [], waitSeconds: 20 });
+          for (const message of messages) {
+            if (message.kind !== "request") continue;
+            if (message.endpoint === "start-playtest") yield* playServer;
+            yield* bridge.respond({ requestId: message.requestId, payload: { success: true } });
+          }
+        }),
+      ).pipe(Effect.forkChild);
+      yield* ledger.threadTitled("a", "Combat pass");
+      yield* ledger.runStarted("a", "run-a");
+      const started = yield* tools.call(
+        "playtest",
+        { action: "start", mode: "run" },
+        { threadId: "a" },
+      );
+      expect(textOf(started)).toContain("Playtest started");
+      const second = yield* tools.call(
+        "playtest",
+        { action: "start", mode: "run" },
         { threadId: "b" },
       );
-      expect(textOf(afterTurn)).not.toContain("place_busy");
+      expect(textOf(second)).toContain("playtest_running");
+      expect(textOf(second)).toContain("Combat pass");
+      const refused = yield* tools.call("playtest", { action: "stop" }, { threadId: "b" });
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain("playtest_owned");
+      const delegated = { threadId: "a-child", threadFamily: "a" };
+      const stopped = yield* tools.call("playtest", { action: "stop" }, delegated);
+      expect(textOf(stopped)).toContain("Playtest stopped.");
       yield* Fiber.interrupt(plugin);
     }).pipe(Effect.provide(layer)),
   );

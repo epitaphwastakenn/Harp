@@ -1032,7 +1032,7 @@ function Build.run(args)
 	if undoKey then
 		undoEntry = {
 			kind = "journal",
-			token = Undo.journal(undoKey, actions),
+			token = Undo.journal(undoKey, actions, made),
 			path = rootPathText,
 			created = counts.created,
 			cloned = counts.cloned,

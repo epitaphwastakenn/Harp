@@ -170,6 +170,7 @@ export interface StudioRequestMeta {
   readonly tool: string;
   readonly summary?: string | undefined;
   readonly threadId?: string | undefined;
+  readonly timeoutMs?: number | undefined;
 }
 
 export type DownstreamMessage =
@@ -267,6 +268,7 @@ interface Pending {
   readonly deferred: Deferred.Deferred<unknown, StudioPeerDisconnected>;
   claimedBy: string | undefined;
   delivered: boolean;
+  readonly expiresAt: number;
 }
 
 const MAX_ACTIVITY = 50;
@@ -717,7 +719,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const collect = (session: Session): DownstreamMessage[] => {
+  const collect = (session: Session, now: number): DownstreamMessage[] => {
     const messages = session.outbox.splice(0, session.outbox.length);
     for (const request of pending.values()) {
       if (messages.length >= StudioLimits.maxRequestsPerPoll) break;
@@ -731,7 +733,7 @@ const make = Effect.gen(function* () {
         requestId: request.id,
         endpoint: request.endpoint,
         data: request.data,
-        meta: request.meta,
+        meta: { ...request.meta, timeoutMs: Math.max(0, request.expiresAt - now) },
         ...(target !== undefined && target !== session.peer
           ? { logicalId: target.pluginSessionId }
           : {}),
@@ -768,7 +770,7 @@ const make = Effect.gen(function* () {
         }
       }
 
-      const ready = collect(session);
+      const ready = collect(session, now);
       if (ready.length > 0) return ready;
 
       // A newer poll from the same plugin replaces this one, which then answers empty so a
@@ -784,8 +786,9 @@ const make = Effect.gen(function* () {
         return [];
       }
       session.waiter = undefined;
-      touch(session, yield* Clock.currentTimeMillis);
-      return collect(session);
+      const woke = yield* Clock.currentTimeMillis;
+      touch(session, woke);
+      return collect(session, woke);
     }).pipe(
       Effect.onInterrupt(() =>
         Effect.sync(() => {
@@ -1036,6 +1039,7 @@ const make = Effect.gen(function* () {
         deferred,
         claimedBy: undefined,
         delivered: false,
+        expiresAt: startedAt + timeoutMs,
       };
       pending.set(id, entry);
       lastToolAt = startedAt;

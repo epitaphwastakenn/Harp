@@ -4,6 +4,7 @@ import { STUDIO_BRIDGE_BUILD } from "./StudioBridge.ts";
 import {
   parseStudioControlsMeta,
   studioControlsMetaKey,
+  studioFamilyMetaKey,
   studioWorkspaceMetaKey,
 } from "./studioControls.ts";
 import type { StudioToolContext, StudioToolDefinition } from "./StudioTools.ts";
@@ -110,7 +111,11 @@ export const handleMcpMessage = (
         const workspace = meta[studioWorkspaceMetaKey];
         const workspaceRoot =
           typeof workspace === "string" && workspace !== "" ? workspace : undefined;
-        return reply(yield* tools.call(record.name, args, { threadId, controls, workspaceRoot }));
+        const family = meta[studioFamilyMetaKey];
+        const threadFamily = typeof family === "string" && family !== "" ? family : threadId;
+        return reply(
+          yield* tools.call(record.name, args, { threadId, threadFamily, controls, workspaceRoot }),
+        );
       }
       default:
         return id === undefined

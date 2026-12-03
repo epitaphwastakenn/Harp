@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 
 import { blenderExecutableFor, RobloxStudioConfig } from "../roblox/RobloxStudioConfig.ts";
 import {
@@ -55,7 +56,7 @@ import {
 import { loadedSkillResources, loadStudioSkills, renderSkillResources } from "./studioSkills.ts";
 import { StudioEndpoints, type StudioRole } from "./protocol.ts";
 import * as StudioBridge from "./StudioBridge.ts";
-import { isPlaceWrite, leaseIdleMs, StudioEvidence } from "./studioEvidence.ts";
+import { isPlaceWrite, StudioEvidence } from "./studioEvidence.ts";
 import { makeStudioUndo, takeUndo, type UndoCapture } from "./studioUndo.ts";
 import { playtestGate, type StudioControlsPolicy } from "./studioControls.ts";
 import { placeKey, preferRuntimeClient } from "./StudioRouter.ts";
@@ -90,6 +91,7 @@ export type StudioRisk = "read" | "mutation" | "irreversible";
 
 export interface StudioToolContext {
   readonly threadId?: string | undefined;
+  readonly threadFamily?: string | undefined;
   readonly controls?: StudioControlsPolicy | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly protectedPaths?: ReadonlyArray<string> | undefined;
@@ -503,6 +505,54 @@ const make = Effect.gen(function* () {
       .peersOf(instanceId)
       .pipe(Effect.map((peers) => peers.filter((peer) => peer.role !== "edit")));
 
+  const playtestOwners = new Map<
+    string,
+    { readonly threadId: string; readonly family: string; readonly server: string }
+  >();
+
+  const claimPlaytest = Effect.fn("StudioTools.claimPlaytest")(function* (
+    place: string,
+    context: StudioToolContext,
+  ) {
+    const server = (yield* runtimePeers(place)).find((peer) => peer.role === "server");
+    const threadId = context.threadId;
+    if (threadId === undefined || server === undefined) playtestOwners.delete(place);
+    else {
+      const family = context.threadFamily ?? threadId;
+      playtestOwners.set(place, { threadId, family, server: server.pluginSessionId });
+    }
+  });
+
+  const otherThreadsPlaytest = Effect.fn("StudioTools.otherThreadsPlaytest")(function* (
+    place: string,
+    context: StudioToolContext,
+  ) {
+    const owner = playtestOwners.get(place);
+    const family = context.threadFamily ?? context.threadId;
+    if (owner === undefined || owner.threadId === context.threadId || owner.family === family) {
+      return undefined;
+    }
+    const server = (yield* runtimePeers(place)).find((peer) => peer.role === "server");
+    if (server?.pluginSessionId !== owner.server) return undefined;
+    if (!(yield* evidence.isRunning(owner.threadId))) return undefined;
+    const title = yield* evidence.threadTitle(owner.threadId);
+    return title === undefined ? `thread ${owner.threadId}` : `"${title}"`;
+  });
+
+  const playtestRunning = (holder: string | undefined) =>
+    errorResult(
+      "playtest_running",
+      holder === undefined
+        ? "A playtest is already running. Stop it before starting another."
+        : `Another Harp thread (${holder}) is playtesting this place. You can read its logs and runtime state, but do not stop it; start yours after it ends.`,
+    );
+
+  const playtestOwned = (holder: string) =>
+    errorResult(
+      "playtest_owned",
+      `Another Harp thread (${holder}) started this playtest and is still working. Leave it running: that thread stops it when done, or the user can stop it.`,
+    );
+
   const readWholeScript = (tool: string, args: Args, context: StudioToolContext) =>
     call({
       tool,
@@ -573,6 +623,8 @@ const make = Effect.gen(function* () {
           };
     }
   });
+
+  const rojoWrites = yield* Semaphore.make(1);
 
   const writeThroughRojo = Effect.fn("StudioTools.writeThroughRojo")(function* (
     tool: string,
@@ -732,7 +784,7 @@ const make = Effect.gen(function* () {
           : {}),
       });
     }
-  });
+  }, rojoWrites.withPermits(1));
 
   const rojoBaselines = new Map<string, string>();
   const rojoWritten = new Map<string, Map<string, RojoExpectation>>();
@@ -1372,10 +1424,7 @@ const make = Effect.gen(function* () {
           return errorResult("invalid_arguments", 'mode must be "play" or "run".');
         }
         if ((yield* runtimePeers(place)).length > 0) {
-          return errorResult(
-            "playtest_running",
-            "A playtest is already running. Stop it before starting another.",
-          );
+          return playtestRunning(yield* otherThreadsPlaytest(place, context));
         }
         const unsynced = yield* rojoGuard(args, context);
         if (unsynced !== undefined) return unsynced;
@@ -1401,6 +1450,7 @@ const make = Effect.gen(function* () {
           timeoutMs,
         );
         if (ready) {
+          yield* claimPlaytest(place, context);
           // Play mode also has a client; give the play server a moment to relay it.
           const clientReady =
             mode === "run" ||
@@ -1456,6 +1506,8 @@ const make = Effect.gen(function* () {
             message: "No playtest is running.",
           });
         }
+        const holder = yield* otherThreadsPlaytest(place, context);
+        if (holder !== undefined) return playtestOwned(holder);
         const ended = yield* call({
           tool: "playtest",
           args,
@@ -1479,6 +1531,7 @@ const make = Effect.gen(function* () {
           runtimePeers(place).pipe(Effect.map((peers) => peers.length === 0)),
           timeoutMs,
         );
+        if (gone) playtestOwners.delete(place);
         return gone
           ? jsonResult({ success: true, action: "stop", message: "Playtest stopped." })
           : jsonResult(
@@ -1759,10 +1812,7 @@ const make = Effect.gen(function* () {
         if (count < 1 || count > 8)
           return errorResult("invalid_arguments", "numPlayers must be 1 to 8.");
         if ((yield* runtimePeers(place)).length > 0) {
-          return errorResult(
-            "playtest_running",
-            "A playtest is already running. Stop it before starting another.",
-          );
+          return playtestRunning(yield* otherThreadsPlaytest(place, context));
         }
         const unsynced = yield* rojoGuard(args, context);
         if (unsynced !== undefined) return unsynced;
@@ -1787,6 +1837,7 @@ const make = Effect.gen(function* () {
         );
         const roles = (yield* bridge.peersOf(place)).map((peer) => peer.role);
         if (ready) {
+          yield* claimPlaytest(place, context);
           return jsonResult({
             success: true,
             action,
@@ -1809,6 +1860,10 @@ const make = Effect.gen(function* () {
           },
           { isError: true },
         );
+      }
+      if (action === "add_players" || action === "leave_client" || action === "end") {
+        const holder = yield* otherThreadsPlaytest(place, context);
+        if (holder !== undefined) return playtestOwned(holder);
       }
       if (action === "add_players") {
         const count = Math.floor(num(args.numPlayers) ?? 0);
@@ -1910,6 +1965,7 @@ const make = Effect.gen(function* () {
           runtimePeers(place).pipe(Effect.map((peers) => peers.length === 0)),
           timeoutMs,
         );
+        if (gone) playtestOwners.delete(place);
         return gone
           ? jsonResult({ success: true, action, message: "Multiplayer test ended." })
           : jsonResult(
@@ -5251,19 +5307,7 @@ const make = Effect.gen(function* () {
           const routed = yield* bridge
             .resolve({ instanceId: str(normalized.instance_id), defaultRole: "edit" })
             .pipe(Effect.result);
-          if (routed._tag === "Success") {
-            capture.instanceId = routed.success.instanceId;
-            const lease = yield* evidence.claimWrite({ place: placeKey(routed.success), threadId });
-            if (!lease.ok) {
-              const holder =
-                lease.holderTitle === undefined ? lease.holder : `"${lease.holderTitle}"`;
-              return errorResult(
-                "place_busy",
-                `Another Harp thread (${holder}) is changing this place. Reads still work; wait for that thread's turn to end (its hold also lapses after ${String(leaseIdleMs / 60_000)} idle minutes), or ask the user to stop it.`,
-                { holderThreadId: lease.holder },
-              );
-            }
-          }
+          if (routed._tag === "Success") capture.instanceId = routed.success.instanceId;
         }
         const result = yield* tool.run(
           normalized,
