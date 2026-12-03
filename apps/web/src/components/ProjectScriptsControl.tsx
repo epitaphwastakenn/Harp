@@ -315,7 +315,7 @@ export default function ProjectScriptsControl({
             <TooltipPopup side="top">
               {onRunScript
                 ? `Run ${primaryScript.name}`
-                : "Pair this client again with permission to run terminal commands."}
+                : "This session does not have permission to run terminal commands."}
             </TooltipPopup>
           </Tooltip>
           {isPanel ? (
