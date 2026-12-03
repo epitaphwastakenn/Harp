@@ -3,39 +3,28 @@
 Agents that Harp did not start can work with an environment through its MCP
 server. They can read projects and threads, start and message threads, and
 check which providers and models are available. This covers Claude Code or
-Codex in your own terminal, ChatGPT, and bots that support MCP. Each agent signs
+Codex in your own terminal and other agents that support MCP on this computer. Each agent signs
 in once, and you choose what it may do.
 
 ## Get the MCP URL
 
-In **Settings → Environments**, open a saved environment's menu and choose
-**Copy MCP URL**. The URL is the environment's address followed by `/mcp`, for
-example:
+Harp's server only listens on this computer, so outside agents must run here
+too. The MCP URL is the local server's address followed by `/mcp`, for example:
 
 ```text
-https://<environment-address>/mcp
+http://localhost:3773/mcp
 ```
 
-The copied URL uses the route this device is connected over, so an agent on the
-same device can reach it.
-
-- **An agent on your own computers** can use `localhost` on the host or any
-  `https` address. Signing in sends the
-  agent's credentials to the environment, and agents only do that over `https`
-  or to `localhost`. A plain-`http` address on another machine lets an agent
-  find the environment but not finish signing in.
-- **A hosted agent**, such as ChatGPT or a bot running in the cloud, must reach
-  the environment from the internet over `https`.
+The port is the one the running Harp server uses. Agents only send their
+credentials to `localhost` or an `https` address, so `localhost` is the address
+to use.
 
 ## Approve a sign-in
 
 The first time an agent connects, it opens a sign-in page on the environment.
 The page names the agent and where its access goes:
 
-- For an agent on your computer, approval returns to a `localhost` address on
-  the computer that opened the page.
-- For a hosted agent, approval goes to that service, such as `chatgpt.com`.
-  Anyone who runs that service gets the access.
+- Approval returns to a `localhost` address on this computer.
 
 Only approve a sign-in you just started. To approve, enter a pairing code from
 `t3 auth pairing create --scope orchestration:read --scope orchestration:operate` run on this computer. A
@@ -81,27 +70,16 @@ once you approve.
 ## Codex
 
 ```sh
-codex mcp add t3 --url https://<environment-address>/mcp
+codex mcp add t3 --url http://localhost:3773/mcp
 codex mcp login t3
 ```
 
 `codex mcp login --no-browser` prints the sign-in URL instead of opening it.
 `codex mcp list` shows `t3` with OAuth once you approve.
 
-## ChatGPT
-
-Add the environment as a custom MCP app in ChatGPT's apps settings:
-
-1. Create a new app or plugin with a custom MCP server.
-2. Set the server URL to `https://<environment-address>/mcp`, using an `https`
-   address that is reachable from the internet.
-3. Choose **OAuth** for authentication. ChatGPT discovers the rest; you do not
-   need a client ID or secret.
-4. Create the app, then approve the sign-in page that opens.
-
 ## Other agents and bots
 
-Any agent that supports remote MCP servers over HTTP with OAuth can connect. Give
+Any agent on this computer that supports MCP servers over HTTP with OAuth can connect. Give
 it the MCP URL and choose OAuth, and the agent finds the sign-in settings itself.
 Agents without OAuth support cannot connect.
 

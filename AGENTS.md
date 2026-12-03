@@ -24,9 +24,9 @@ Generic coding agents know code, not your engine. Harp earns its place by giving
 
 ### 4. Two surfaces, one server
 
-Harp has 2 app surfaces: **web** and **desktop**. The WebSocket server layer enables the remote features. Make sure new features are properly supported when the client and the server are on different machines.
+Harp has 2 app surfaces: **web** and **desktop**, both on the same computer as the server. Harp has no remote access: the server listens on loopback only (WSL backends excepted), and there is no pairing of phones or other computers, no Tailscale and no SSH environments. Do not add them back.
 
-**Web** is the UI served by a locally hosted server. **Desktop** is the main surface most users install. It is a full Electron app that bundles the server runner as well, and it can be the host server for other devices.
+**Web** is the UI served by a locally hosted server. **Desktop** is the main surface most users install. It is a full Electron app that bundles the server runner as well.
 
 ## Working principles
 
@@ -36,7 +36,7 @@ Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to ho
 
 The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
 
-Of note: Harp is often built with Harp itself, sometimes controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the Harp instance that the developer is using.
+Of note: Harp is often built with Harp itself. This means you should be careful about accessing data, killing dev servers, and other things that may damage the Harp instance that the developer is using.
 
 ## A small glossary
 
@@ -58,7 +58,7 @@ We need to be on the same page with terminology. When communicating, use this la
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
 2. **Writing to the live install.** `~/.t3/userdata` is the developer's real Harp database, in use while you work. Reading it and copying from it are fine, and a good way to get real test data (see Test data). Never start a server against it, never open it read-write, never clean it up.
-3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks every remote browser.
+3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes one origin into the bundle and breaks dev on other ports.
 
 ## Hit every surface
 
@@ -70,7 +70,7 @@ The most common defect in this repo is a change that works on the path you teste
 - **Agents.** A capability a user can trigger is usually one an agent should reach through MCP tools, and scheduled tasks run the same paths. That only works when it is a service method, not handler code.
 - **Contracts.** Anything crossing the wire is typed in `packages/contracts`. Change the schema and the server, web, and desktop all follow.
 - **Reverse states.** If you added a way in, add the way out and the way to see it. Snooze needs unsnooze. Close needs reopen. A one-way door is a bug.
-- **Connection modes.** Local and WSL connections behave differently. Multi-environment cases are real.
+- **Connection modes.** Local and WSL connections behave differently.
 - **Docs.** Check whether the change makes existing guidance inaccurate. Apply the [documentation rules](#documentation) before adding anything.
 
 ## Dev servers
