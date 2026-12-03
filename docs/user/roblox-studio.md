@@ -20,7 +20,9 @@ an update. The status in Settings shows the connected places and whether the plu
 ## The Studio panel
 
 Click the **Harp** button at the bottom left of the Studio viewport (or the **Harp** button on the
-Plugins tab). The panel has Prompt, Studio, Tools and Activity tabs:
+Plugins tab). To hide the viewport button and the Harp logo, turn off **Harp button in the
+viewport** under **Look** in the Studio tab. Clicking outside the panel closes it. The panel has
+Prompt, Studio, Tools and Activity tabs:
 
 - **Prompt:** send a prompt to a Harp thread without leaving Studio. Pick the thread under **Send
   to**: threads whose agent already worked on this place come first, and **New thread** starts one
@@ -176,10 +178,10 @@ newer turns, the button stays disabled. It is also disabled while Studio is not 
 
 ## Selection and code approvals
 
-When you select parts or open a script in Studio, a chip above the prompt (for example
-"Selected: Door, +2 more") shows what Harp adds to your next message so "this part" means
-something. Click its X to leave the selection out of that message. The sent message keeps the
-chip.
+When you select parts or open a script in Studio, a dashed chip above the prompt (for example
+"Selected: Door, +2 more") shows what you can add to your next message so "this part" means
+something. Harp leaves it out unless you click its + to attach it; click the X to take it back
+out. The sent message keeps the chip.
 
 When approval is needed for code the agent runs or writes in Studio (Luau runs, script edits, the
 Blender script), the approval shows the code highlighted, what it will affect, and a warning

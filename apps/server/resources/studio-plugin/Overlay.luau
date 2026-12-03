@@ -2,6 +2,8 @@
 
 local AssetService = game:GetService("AssetService")
 local CoreGui = game:GetService("CoreGui")
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 
 local Base64 = require(script.Parent.Base64)
 local Lifetime = require(script.Parent.Lifetime)
@@ -101,7 +103,7 @@ function Overlay.create(actions)
 	new("Frame", { Name = "Divider", BackgroundColor3 = colors.line, BackgroundTransparency = 0.93, BorderSizePixel = 0, Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0, 1, 1, 0), Parent = rail })
 	local railList = new("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -56), Parent = rail }, { Kit.pad(12, 8, 0, 8), Kit.list(6) })
 	railList:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
-	logo(30, railList, 0)
+	local railLogo = logo(30, railList, 0)
 	new("Frame", { Name = "Gap", BackgroundTransparency = 1, Size = UDim2.fromOffset(1, 6), LayoutOrder = 1, Parent = railList })
 
 	local main = new("Frame", { Name = "Main", BackgroundTransparency = 1, Position = UDim2.fromOffset(57, 0), Size = UDim2.new(1, -57, 1, 0), Parent = panel })
@@ -196,10 +198,28 @@ function Overlay.create(actions)
 
 	local closeButton = Kit.iconButton({ name = "Close", image = Kit.icons.close, size = 40, iconSize = 16, radius = 10, anchor = Vector2.new(0.5, 1), position = UDim2.new(0.5, 0, 1, -12), parent = rail })
 
+	local function launcherShown(): boolean
+		return State.getSetting("showLauncher") ~= false
+	end
+
+	local function restY(): number
+		return if launcherShown() then -66 else -16
+	end
+
+	local function applyBranding()
+		local shown = launcherShown()
+		launcher.Visible = shown
+		railLogo.Visible = shown
+		if not isOpen then
+			panel.Position = UDim2.new(0, 16, 1, restY())
+		end
+	end
+
 	local function layout()
 		local camera = workspace.CurrentCamera
 		local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-		panel.Size = UDim2.fromOffset(math.clamp(viewport.X - 32, 300, 452), math.clamp(viewport.Y - 96, 320, 520))
+		local reserved = if launcherShown() then 96 else 46
+		panel.Size = UDim2.fromOffset(math.clamp(viewport.X - 32, 300, 452), math.clamp(viewport.Y - reserved, 320, 520))
 	end
 
 	local function open()
@@ -209,10 +229,10 @@ function Overlay.create(actions)
 		isOpen = true
 		layout()
 		panelScale.Scale = 0.94
-		panel.Position = UDim2.new(0, 16, 1, -56)
+		panel.Position = UDim2.new(0, 16, 1, restY() + 10)
 		panel.Visible = true
 		Kit.tween(panelScale, openInfo, { Scale = 1 })
-		Kit.tween(panel, openInfo, { Position = UDim2.new(0, 16, 1, -66) })
+		Kit.tween(panel, openInfo, { Position = UDim2.new(0, 16, 1, restY()) })
 		select(current)
 		if actions.onOpen then
 			actions.onOpen()
@@ -228,7 +248,7 @@ function Overlay.create(actions)
 		closing += 1
 		local mine = closing
 		Kit.tween(panelScale, closeInfo, { Scale = 0.94 })
-		Kit.tween(panel, closeInfo, { Position = UDim2.new(0, 16, 1, -56) }).Completed:Connect(function()
+		Kit.tween(panel, closeInfo, { Position = UDim2.new(0, 16, 1, restY() + 10) }).Completed:Connect(function()
 			if mine == closing and not isOpen then
 				panel.Visible = false
 			end
@@ -245,6 +265,26 @@ function Overlay.create(actions)
 
 	launcher.Activated:Connect(toggle)
 	closeButton.Activated:Connect(close)
+
+	local function inside(frame: GuiObject, point: Vector2): boolean
+		local corner, size = frame.AbsolutePosition, frame.AbsoluteSize
+		return point.X >= corner.X and point.X <= corner.X + size.X and point.Y >= corner.Y and point.Y <= corner.Y + size.Y
+	end
+
+	Lifetime.connect(UserInputService.InputBegan, function(input: InputObject)
+		if not isOpen then
+			return
+		end
+		local kind = input.UserInputType
+		if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.MouseButton2 and kind ~= Enum.UserInputType.Touch then
+			return
+		end
+		local point = Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
+		if inside(panel, point) or (launcher.Visible and inside(launcher, point)) then
+			return
+		end
+		close()
+	end)
 
 	local function watchCamera()
 		local camera = workspace.CurrentCamera
@@ -270,8 +310,20 @@ function Overlay.create(actions)
 
 	paintRail()
 	refreshChrome()
+	applyBranding()
 
-	return { open = open, close = close, toggle = toggle, select = select, isOpen = function()
+	local function setLauncherShown(shown: boolean)
+		State.setSetting("showLauncher", shown)
+		applyBranding()
+		layout()
+		if isOpen then
+			panel.Position = UDim2.new(0, 16, 1, restY())
+		end
+	end
+	overlayContext.launcherShown = launcherShown
+	overlayContext.setLauncherShown = setLauncherShown
+
+	return { open = open, close = close, toggle = toggle, select = select, launcherShown = launcherShown, isOpen = function()
 		return isOpen
 	end }
 end

@@ -4,21 +4,38 @@ import type {
   ProjectId,
   RobloxStudioPlace,
   RobloxStudioSelectionSummary,
+  RobloxStudioStatus,
   ThreadId,
 } from "@t3tools/contracts";
 import {
   applyStudioControlsChange,
   type StudioControlsChange,
 } from "@t3tools/shared/studioControls";
+import { AsyncResult } from "effect/reactivity";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../composerDraftStore";
 import { useServerConfigs } from "../state/entities";
-import { useEnvironmentQuery } from "../state/query";
+import { useEnvironmentQuerySelector } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 
 const studioServerId = "studio";
+
+type McpStatusesResult = AsyncResult.AsyncResult<
+  ReadonlyArray<{ readonly id: string; readonly state: string }>,
+  unknown
+>;
+type StudioStatusResult = AsyncResult.AsyncResult<RobloxStudioStatus, unknown>;
+
+const selectStudioServerEnabled = (result: McpStatusesResult) =>
+  (AsyncResult.getOrElse(result, () => null) ?? []).some(
+    (status) => status.id === studioServerId && status.state !== "disabled",
+  );
+const selectStudioPlaces = (result: StudioStatusResult) =>
+  AsyncResult.getOrElse(result, () => null)?.bridge?.places;
+const selectStudioSelections = (result: StudioStatusResult) =>
+  AsyncResult.getOrElse(result, () => null)?.bridge?.selections;
 
 function useStudioControlsSupported(environmentId: EnvironmentId | null): boolean {
   const configs = useServerConfigs();
@@ -41,38 +58,33 @@ export function useStudioControlsApply(input: {
       : input.projectId !== undefined
         ? { projectId: input.projectId }
         : null;
-  const statuses = useEnvironmentQuery(
+  const studioServerEnabled = useEnvironmentQuerySelector(
     input.enabled && supported && scope !== null
       ? serverEnvironment.mcpStatuses({ environmentId: input.environmentId, input: scope })
       : null,
+    selectStudioServerEnabled,
   );
-  return (
-    input.enabled &&
-    supported &&
-    (statuses.data ?? []).some(
-      (status) => status.id === studioServerId && status.state !== "disabled",
-    )
-  );
+  return input.enabled && supported && studioServerEnabled;
 }
 
 export function useStudioPlaces(
   environmentId: EnvironmentId,
   enabled: boolean,
 ): ReadonlyArray<RobloxStudioPlace> | undefined {
-  const status = useEnvironmentQuery(
+  return useEnvironmentQuerySelector(
     enabled ? serverEnvironment.robloxStudioStatus({ environmentId, input: {} }) : null,
+    selectStudioPlaces,
   );
-  return status.data?.bridge?.places;
 }
 
 export function useStudioSelections(
   environmentId: EnvironmentId,
   enabled: boolean,
 ): ReadonlyArray<RobloxStudioSelectionSummary> | undefined {
-  const status = useEnvironmentQuery(
+  return useEnvironmentQuerySelector(
     enabled ? serverEnvironment.robloxStudioStatus({ environmentId, input: {} }) : null,
+    selectStudioSelections,
   );
-  return status.data?.bridge?.selections;
 }
 
 export function useThreadStudioControls(input: {

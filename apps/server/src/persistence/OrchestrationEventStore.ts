@@ -527,11 +527,19 @@ const makeEventStore = Effect.gen(function* () {
               if (oldest !== undefined) promptHints.delete(oldest);
             }
           }
-          return yield* decodeV2StoredEvent({
-            sequence: rows[0]?.sequence,
+          if (row === undefined) {
+            return yield* decodeV2StoredEvent({
+              sequence: undefined,
+              commandId: input.commandId ?? null,
+              event,
+            });
+          }
+          const stored: OrchestrationV2StoredEvent = {
+            sequence: row.sequence,
             commandId: input.commandId ?? null,
             event,
-          });
+          };
+          return stored;
         }),
       { concurrency: 1 },
     ).pipe(

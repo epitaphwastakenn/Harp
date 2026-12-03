@@ -3103,14 +3103,22 @@ export default function ChatView(props: ChatViewProps) {
   const studioSelectionKey =
     studioSelection === undefined
       ? null
-      : `${studioSelectionLabel(studioSelection)}:${String(studioSelection.count)}`;
-  const [dismissedSelectionKey, setDismissedSelectionKey] = useState<string | null>(null);
-  const studioSelectionDismissed =
-    studioSelectionKey !== null && dismissedSelectionKey === studioSelectionKey;
-  const dismissStudioSelection = useStableCallback(() =>
-    setDismissedSelectionKey(studioSelectionKey),
+      : JSON.stringify([
+          studioSelection.count,
+          studioSelection.names,
+          studioSelection.activeScript ?? null,
+        ]);
+  const [selectionAttached, setSelectionAttached] = useState(false);
+  const [seenSelectionKey, setSeenSelectionKey] = useState(studioSelectionKey);
+  if (seenSelectionKey !== studioSelectionKey) {
+    setSeenSelectionKey(studioSelectionKey);
+    setSelectionAttached(false);
+  }
+  const studioSelectionAttached = studioSelectionKey !== null && selectionAttached;
+  const toggleStudioSelection = useStableCallback(() =>
+    setSelectionAttached(!studioSelectionAttached),
   );
-  const resetStudioSelectionDismissal = useStableCallback(() => setDismissedSelectionKey(null));
+  const resetStudioSelection = useStableCallback(() => setSelectionAttached(false));
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -3137,8 +3145,8 @@ export default function ChatView(props: ChatViewProps) {
         ? undefined
         : {
             summary: studioSelection,
-            included: !studioSelectionDismissed,
-            onSent: resetStudioSelectionDismissal,
+            included: studioSelectionAttached,
+            onSent: resetStudioSelection,
           },
     environmentId,
     routeThreadKey,
@@ -3963,11 +3971,12 @@ export default function ChatView(props: ChatViewProps) {
                               handleRuntimeModeChange={handleRuntimeModeChangeStable}
                               studioControls={studioControls}
                               studioSelectionChip={
-                                studioSelection === undefined || studioSelectionDismissed
+                                studioSelection === undefined
                                   ? undefined
                                   : {
                                       label: studioSelectionLabel(studioSelection),
-                                      onDismiss: dismissStudioSelection,
+                                      attached: studioSelectionAttached,
+                                      onToggle: toggleStudioSelection,
                                     }
                               }
                               onStudioControlsChange={
