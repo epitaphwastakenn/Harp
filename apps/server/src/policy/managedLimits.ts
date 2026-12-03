@@ -54,7 +54,7 @@ export function allowsAuthPolicy(policy: PolicyDocument, authPolicy: ServerAuthP
 }
 
 /** Whether anything off this machine may pair, by LAN or a minted link. */
-export const allowsRemoteClients = (policy: PolicyDocument) =>
+const allowsRemoteClients = (policy: PolicyDocument) =>
   allowsAuthPolicy(policy, "remote-reachable");
 
 /** T3 Connect is a way for remote clients in, so a policy without `remote` turns it off too. */
