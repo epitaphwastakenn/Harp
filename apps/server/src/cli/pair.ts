@@ -77,10 +77,7 @@ export class IncompatibleServerProtocolError extends Schema.TaggedError<Incompat
 }
 
 const resolveDirectPairingBaseUrl = (state: PersistedServerRuntimeState): string =>
-  state.devUrl ??
-  resolveHeadlessConnectionString(state.host, state.port, {
-    privateNetworkOnly: state.privateNetworkOnly,
-  });
+  state.devUrl ?? resolveHeadlessConnectionString(state.host, state.port);
 
 const formatPairOutput = (input: {
   readonly serverLabel: string;
@@ -246,8 +243,6 @@ const makePairServerConfig = Effect.fn(function* (input: {
     resourceMonitorPath: undefined,
     autoBootstrapProjectFromCwd: false,
     logWebSocketEvents: false,
-    tailscaleServeEnabled: false,
-    tailscaleServePort: 443,
   });
 });
 
