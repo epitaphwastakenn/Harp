@@ -10,6 +10,23 @@ each version's section as that release's notes. Newest version first:
 - **Title** — description   (under New, titled items show as cards)
 -->
 
+## 2.22.0 · 2026-12-03
+
+> Several agents can now build in one Studio place at the same time, and Harp is a lighter, local-only app.
+
+### New
+
+- **Many agents, one place** — Threads, their delegated agents and parallel threads can all write to the same Studio place at once. Edits queue in Studio instead of the place locking up for everyone but the first thread, and undoing one thread's turn never removes what another thread built.
+- **Hide the Harp button in Studio** — Turn off **Harp button in the viewport** under **Look** in the plugin's Studio tab to hide the button and the logo; open Harp from the Plugins toolbar instead.
+
+### Improved
+
+- **Selection only when you ask** — Selecting parts or opening a script in Studio no longer adds it to your next message. The chip above the prompt is dashed until you click its + to attach the selection.
+- **Studio panel closes on click outside** — Clicking anywhere outside the plugin panel closes it.
+- **Antigravity limits without Google's API** — Harp reads Antigravity usage through the `agy` CLI instead of calling Google's internal quota API.
+- **Local-only** — Harp no longer offers remote access: Tailscale, network-accessible mode, pairing other devices, SSH and saved remote environments are gone, and the desktop server listens only on this computer. If you turned on Tailscale Serve through Harp, run `tailscale serve reset` once.
+- **Less background work** — Git checks the remote every 5 minutes instead of every 30 seconds, server traces keep 2 files, idle Studio status polls no longer redraw the chat, and settlement sweeps stop while automatic settlement is off.
+
 ## 2.21.0 · 2026-11-20
 
 > Harp's guidance no longer rides inside your messages, and agents treat an established game like one.
