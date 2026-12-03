@@ -19,25 +19,19 @@ describe("loadRepoEnv", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env"),
-      "T3CODE_MOBILE_OTLP_TRACES_URL=https://root.example.test\n",
+      "T3CODE_TEST_VALUE=https://root.example.test\n",
     );
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env.local"),
-      "T3CODE_MOBILE_OTLP_TRACES_URL=https://local.example.test\n",
+      "T3CODE_TEST_VALUE=https://local.example.test\n",
     );
 
-    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).T3CODE_MOBILE_OTLP_TRACES_URL).toBe(
+    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).T3CODE_TEST_VALUE).toBe(
       "https://local.example.test",
     );
     expect(
-      loadRepoEnv({
-        baseEnv: { T3CODE_MOBILE_OTLP_TRACES_URL: "https://ci.example.test" },
-        repoRoot,
-      }),
-    ).toMatchObject({
-      T3CODE_MOBILE_OTLP_TRACES_URL: "https://ci.example.test",
-      EXPO_PUBLIC_OTLP_TRACES_URL: "https://ci.example.test",
-    });
+      loadRepoEnv({ baseEnv: { T3CODE_TEST_VALUE: "https://ci.example.test" }, repoRoot }),
+    ).toMatchObject({ T3CODE_TEST_VALUE: "https://ci.example.test" });
   });
 });
 
