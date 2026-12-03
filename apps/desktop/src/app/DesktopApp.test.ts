@@ -102,7 +102,6 @@ it.effect.each([false, true])(
             isPackaged: true,
             stateDir: "/isolated/userdata",
             configuredBackendPort: Option.some(3773),
-            defaultDesktopSettings: { serverExposureMode: "local-only" },
           } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
           Effect.provideService(DesktopShellEnvironment.DesktopShellEnvironment, {
             installIntoProcess: Effect.succeed(true),
@@ -113,7 +112,6 @@ it.effect.each([false, true])(
             load: Effect.void,
             get: Effect.succeed({
               localEnvironmentEnabled: true,
-              serverExposureMode: "local-only",
             }),
           } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
           Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
@@ -173,7 +171,7 @@ it.effect.each([false, true])(
             ]),
           } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
           Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
-            configureFromSettings: () => Effect.succeed({ mode: "local-only" }),
+            configureFromSettings: () => Effect.void,
             backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
           } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
           Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
