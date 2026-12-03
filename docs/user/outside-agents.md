@@ -22,12 +22,10 @@ same device can reach it.
 - **An agent on your own computers** can use `localhost` on the host or any
   `https` address. Signing in sends the
   agent's credentials to the environment, and agents only do that over `https`
-  or to `localhost`. A plain-`http` LAN or Tailscale address, like
-  `http://100.x.y.z:3773`, lets an agent find the environment but not finish
-  signing in.
+  or to `localhost`. A plain-`http` address on another machine lets an agent
+  find the environment but not finish signing in.
 - **A hosted agent**, such as ChatGPT or a bot running in the cloud, must reach
-  the environment from the internet over `https`. A Tailscale address only works
-  from your own tailnet.
+  the environment from the internet over `https`.
 
 ## Approve a sign-in
 

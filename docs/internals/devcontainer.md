@@ -20,7 +20,6 @@ Two named volumes keep rebuilds fast and installs off the slow macOS/Windows bin
 ## Out of scope
 
 - Windowed Electron development is host-only. Building and verifying the desktop bundle works fine in the container (CI does exactly that, headless); launching the app needs a display.
-- `vp run dev --share` needs a tailscale binary and a tailnet; not provisioned here.
 
 ## Prebuilds
 
