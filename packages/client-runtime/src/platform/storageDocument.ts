@@ -60,7 +60,6 @@ function connectionIdOf(target: ConnectionTarget): string | null {
     case "PrimaryConnectionTarget":
       return null;
     case "BearerConnectionTarget":
-    case "SshConnectionTarget":
       return target.connectionId;
   }
 }
@@ -176,9 +175,9 @@ export function setConnectionEnabledInCatalog(
 }
 
 /**
- * Catalogs written before T3 Connect was removed can hold relay routes, routes
- * learned through it, and its access tokens. Drops them from a raw document so the
- * rest of the saved environments still decode. Anything unrecognised is left alone.
+ * Catalogs written before T3 Connect and SSH environments were removed can hold relay
+ * routes, routes learned through it, its access tokens, and SSH targets. Drops them
+ * from a raw document so the rest of the saved environments still decode. Anything unrecognised is left alone.
  */
 export function dropLegacyCloudRecords(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null) return raw;
@@ -190,10 +189,19 @@ export function dropLegacyCloudRecords(raw: unknown): unknown {
   for (const profile of asArray(document.profiles)) {
     if (
       isRecord(profile) &&
-      profile.authorization === "t3-connect" &&
+      (profile.authorization === "t3-connect" || profile._tag === "SshConnectionProfile") &&
       typeof profile.connectionId === "string"
     ) {
       cloudConnectionIds.add(profile.connectionId);
+    }
+  }
+  for (const target of asArray(document.targets)) {
+    if (
+      isRecord(target) &&
+      target._tag === "SshConnectionTarget" &&
+      typeof target.connectionId === "string"
+    ) {
+      cloudConnectionIds.add(target.connectionId);
     }
   }
   const { remoteDpopTokens: _tokens, ...rest } = document;
@@ -206,6 +214,7 @@ export function dropLegacyCloudRecords(raw: unknown): unknown {
               !(
                 isRecord(target) &&
                 (target._tag === "RelayConnectionTarget" ||
+                  target._tag === "SshConnectionTarget" ||
                   (typeof target.connectionId === "string" &&
                     cloudConnectionIds.has(target.connectionId)))
               ),

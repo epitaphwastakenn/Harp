@@ -4,7 +4,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/epitaphwastakenn/SealCode",
+    "url": "https://github.com/epitaphwastakenn/Harp",
     "directory": "apps/server"
   },
   "bin": {
@@ -16,7 +16,6 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch --watch-path=src --watch-path=../../packages --watch-path=package.json src/bin.ts",
-    "dev:built": "vp run dev",
     "build:bundle": "vp pack",
     "start": "node dist/bin.mjs",
     "typecheck": "effect-tsgo tsrs --noEmit",
@@ -75,7 +74,6 @@
     "@t3tools/secret-provider-onepassword": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "@t3tools/source-control-testing": "workspace:*",
-    "@t3tools/tailscale": "workspace:*",
     "@t3tools/web": "workspace:*",
     "@types/node": "catalog:",
     "@types/proper-lockfile": "^4.1.4",

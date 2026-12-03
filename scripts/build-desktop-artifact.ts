@@ -3349,9 +3349,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "Harp is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop or web to continue working remotely.",
+      "Harp is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects.",
     license: "MIT",
-    homepage: "https://github.com/epitaphwastakenn/SealCode",
+    homepage: "https://github.com/epitaphwastakenn/Harp",
     author: "Harp contributors",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(

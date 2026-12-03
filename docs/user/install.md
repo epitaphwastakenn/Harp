@@ -11,7 +11,7 @@ launch Harp and configure providers afterwards.
 ## Desktop app
 
 Download the Windows installer from
-[GitHub Releases](https://github.com/epitaphwastakenn/SealCode/releases). Harp updates itself
+[GitHub Releases](https://github.com/epitaphwastakenn/Harp/releases). Harp updates itself
 from there afterwards; see [Updating Harp](./updating.md). The desktop app runs the server
 your agents work through.
 
@@ -48,7 +48,7 @@ for an independent server.
 Install Node.js 24.13+ and [Vite+](https://viteplus.dev/guide/) (`vp`), then run:
 
 ```bash
-git clone https://github.com/epitaphwastakenn/SealCode
+git clone https://github.com/epitaphwastakenn/Harp
 cd Harp && vp i && vp run dev
 ```
 
@@ -182,6 +182,5 @@ installation, update checks, and shutdown limits keep their existing behavior.
 
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
-- [Remote access](./remote-access.md): connect from another device.
 - [Running in the background](./background-service.md): keep a host available.
 - [Updating Harp](./updating.md): update the app and connected servers.

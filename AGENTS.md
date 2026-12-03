@@ -2,7 +2,7 @@
 
 Harp is an open source (MIT), never-commercial agentic platform for making games, mainly on Roblox, with other engines to follow. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity) and serves web and desktop clients. It gives those agents the tools and know-how to work inside a game project: Roblox Studio tools and skills, Blender, and the usual projects, threads, diffs and terminals.
 
-Harp is a fork of [T3 Code](https://github.com/pingdotgg/t3code) by Theo Browne, Julius Marminge and the T3 Code contributors, and keeps its architecture. Its home is <https://github.com/epitaphwastakenn/SealCode>.
+Harp is a fork of [T3 Code](https://github.com/pingdotgg/t3code) by Theo Browne, Julius Marminge and the T3 Code contributors, and keeps its architecture. Its home is <https://github.com/epitaphwastakenn/Harp>.
 
 You can think of Harp as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App and Cursor Glass, aimed at game development.
 
@@ -24,9 +24,9 @@ Generic coding agents know code, not your engine. Harp earns its place by giving
 
 ### 4. Two surfaces, one server
 
-Harp has 2 app surfaces: **web** and **desktop**. The WebSocket server layer enables the remote features: connecting directly over the local network, with Tailscale, or over SSH. Make sure new features are properly supported when the client and the server are on different machines.
+Harp has 2 app surfaces: **web** and **desktop**, both on the same computer as the server. Harp has no remote access: the server listens on loopback only (WSL backends excepted), and there is no pairing of phones or other computers, no Tailscale and no SSH environments. Do not add them back.
 
-**Web** is the UI served by a locally hosted server. **Desktop** is the main surface most users install. It is a full Electron app that bundles the server runner as well, and it can be the host server for other devices.
+**Web** is the UI served by a locally hosted server. **Desktop** is the main surface most users install. It is a full Electron app that bundles the server runner as well.
 
 ## Working principles
 
@@ -36,7 +36,7 @@ Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to ho
 
 The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
 
-Of note: Harp is often built with Harp itself, sometimes controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the Harp instance that the developer is using.
+Of note: Harp is often built with Harp itself. This means you should be careful about accessing data, killing dev servers, and other things that may damage the Harp instance that the developer is using.
 
 ## A small glossary
 
@@ -58,7 +58,7 @@ We need to be on the same page with terminology. When communicating, use this la
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
 2. **Writing to the live install.** `~/.t3/userdata` is the developer's real Harp database, in use while you work. Reading it and copying from it are fine, and a good way to get real test data (see Test data). Never start a server against it, never open it read-write, never clean it up.
-3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks every remote browser.
+3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes one origin into the bundle and breaks dev on other ports.
 
 ## Hit every surface
 
@@ -70,7 +70,7 @@ The most common defect in this repo is a change that works on the path you teste
 - **Agents.** A capability a user can trigger is usually one an agent should reach through MCP tools, and scheduled tasks run the same paths. That only works when it is a service method, not handler code.
 - **Contracts.** Anything crossing the wire is typed in `packages/contracts`. Change the schema and the server, web, and desktop all follow.
 - **Reverse states.** If you added a way in, add the way out and the way to see it. Snooze needs unsnooze. Close needs reopen. A one-way door is a bug.
-- **Connection modes.** Local, LAN or Tailscale, and SSH connections behave differently. Multi-device and multi-environment cases are real.
+- **Connection modes.** Local and WSL connections behave differently.
 - **Docs.** Check whether the change makes existing guidance inaccurate. Apply the [documentation rules](#documentation) before adding anything.
 
 ## Dev servers
@@ -79,7 +79,6 @@ The most common defect in this repo is a change that works on the path you teste
 - Setup runs in the background. While `.t3/setup-running` names a live PID, wait for it and do not run `vp i`. It ends with `.t3/setup-done` or `.t3/setup-failed` (with the error tail). With no marker at all, setup never ran here, so run `vp i` yourself.
 - `vp run dev` starts server and web. In a worktree, state defaults to that worktree's gitignored `.t3`, which deliberately outranks an ambient `T3CODE_HOME` so you cannot land on shared state by accident. An explicit `--home-dir` still wins.
 - Ports derive from the worktree path and are stable across restarts, but read the real ones from the `[dev-runner]` line since occupied ports shift.
-- Sharing over the tailnet is three steps: run `vp run dev --share` in the background, wait for the `pairingUrl:` line in its output, then give that full URL to an unpaired browser. Do not wire up `tailscale serve` by hand, open the URL yourself, or consume the user's pairing link. A browser with the reusable dev cookie can use the bare origin. If a normal one-time token was consumed, mint a fresh one with `node apps/server/src/bin.ts pair`. It carries standard scopes, while the startup URL carries admin scopes needed for Connections settings.
 - To reuse web dev auth across worktrees, configure one fixed `T3CODE_DEV_AUTH_TOKEN` in the main checkout's gitignored `.env`. The `t3.json` setup links that file into worktrees. Never commit or publish the token or a startup URL. See [Reusable dev credential](docs/operations/development.md#reusable-dev-credential).
 - Stop what you started, by the PID you tracked. See rule 1. `vp` does not pass SIGTERM on, so signalling the `vp run dev` PID alone leaves Vite and the server running. Stop the background task with your harness's own stop, which ends the whole tree.
 - Run dev servers and builds from your own shell so they end with your session. Do not detach them with `systemd-run`, `nohup`, `setsid`, or `tmux` unless the user asks for one that outlives the session. Detached servers ran for weeks and filled RAM and swap. The dev runner stops itself above `--memory-limit-gb` (half of RAM, at most 16 GiB) on Linux.

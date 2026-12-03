@@ -42,12 +42,8 @@ under Harp home. Pass `--yes` from a script.
 
 ## Local network access
 
-The service listens on your local network and Tailscale addresses, so other devices on
-the same network connect to it directly. The service does not answer on public addresses,
-and every device still needs to pair or sign in. To keep the service reachable from this
-machine only, set
-`T3CODE_HOST=127.0.0.1` in `service.env` (below). Any `T3CODE_HOST` value
-replaces this default.
+The service listens on this machine only. Set `T3CODE_HOST` in `service.env` (below) to
+bind another address.
 
 ## Configure the service environment
 

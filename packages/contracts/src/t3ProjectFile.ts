@@ -112,7 +112,7 @@ export const T3ProjectFile = Schema.Struct({
 }).annotate({
   title: "Harp project file",
   description:
-    "Checked-in project configuration for Harp (t3.json at the repository root). See https://github.com/epitaphwastakenn/SealCode/blob/main/docs/user/project-settings.md for documentation.",
+    "Checked-in project configuration for Harp (t3.json at the repository root). See https://github.com/epitaphwastakenn/Harp/blob/main/docs/user/project-settings.md for documentation.",
 });
 export type T3ProjectFile = typeof T3ProjectFile.Type;
 

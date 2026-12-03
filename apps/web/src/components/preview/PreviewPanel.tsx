@@ -42,7 +42,7 @@ export function PreviewPanel({
             <EmptyDescription>
               {canOperatePreview
                 ? "Preview is only available in the Harp desktop app."
-                : "Pair this client again with preview access to control browser previews."}
+                : "This session does not have permission to control browser previews."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

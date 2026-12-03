@@ -84,7 +84,7 @@ const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCom
 export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
   Command.withShortDescription("Run Harp in this terminal, with no browser."),
   Command.withDescription(
-    "Run the Harp server without opening a browser and print headless pairing details.",
+    "Run the Harp server without opening a browser and print the local sign-in URL.",
   ),
   Command.withHandler((flags) =>
     runServerCommand(

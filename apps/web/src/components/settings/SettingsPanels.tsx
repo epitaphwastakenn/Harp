@@ -2848,7 +2848,7 @@ export function GeneralSettingsPanel() {
             <Button
               render={
                 <a
-                  href="https://github.com/epitaphwastakenn/SealCode"
+                  href="https://github.com/epitaphwastakenn/Harp"
                   rel="noreferrer noopener"
                   target="_blank"
                 />
