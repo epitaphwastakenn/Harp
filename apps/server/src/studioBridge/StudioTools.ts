@@ -57,6 +57,14 @@ import { loadedSkillResources, loadStudioSkills, renderSkillResources } from "./
 import { StudioEndpoints, type StudioRole } from "./protocol.ts";
 import * as StudioBridge from "./StudioBridge.ts";
 import { isPlaceWrite, StudioEvidence } from "./studioEvidence.ts";
+import {
+  interactPluginPanel,
+  listPluginPanels,
+  openPluginPanel,
+  pluginTarget,
+  untrustedNote,
+} from "./pluginPanels.ts";
+import { loadStudioWindowsApi, type StudioWindowsApi } from "./studioWindows.ts";
 import { makeStudioUndo, takeUndo, type UndoCapture } from "./studioUndo.ts";
 import { playtestGate, type StudioControlsPolicy } from "./studioControls.ts";
 import { placeKey, preferRuntimeClient } from "./StudioRouter.ts";
@@ -2029,29 +2037,53 @@ const make = Effect.gen(function* () {
           'inspect_ui mode must be "inspect", "audit", or "snapshot".',
         );
       }
-      const resolved = yield* runtimeClient(args, "inspect_ui");
-      if (!resolved.ok) return resolved.result;
-      const { payload } = yield* call({
-        tool: "inspect_ui",
-        args,
-        context,
-        endpoint: StudioEndpoints.inspectUi,
-        data: {
-          root: isRecord(args.root) ? args.root : undefined,
-          max_depth: args.max_depth,
-          max_nodes: args.max_nodes,
-          include_text: args.include_text,
-          include_styles: args.include_styles,
-        },
-        target: resolved.client.role,
-        instanceId: resolved.client.instanceId,
-        timeoutMs: 30_000,
-      });
+      if (str(args.target) === "plugins") {
+        return yield* listPluginPanels(yield* panelDeps("inspect_ui", args, context));
+      }
+      const panel = pluginTarget(args.target);
+      const data = {
+        root: isRecord(args.root) ? args.root : undefined,
+        max_depth: args.max_depth,
+        max_nodes: args.max_nodes,
+        include_text: args.include_text,
+        include_styles: args.include_styles,
+        ...(panel === undefined ? {} : { panel }),
+      };
+      let label: string;
+      let payload: unknown;
+      if (panel === undefined) {
+        const resolved = yield* runtimeClient(args, "inspect_ui");
+        if (!resolved.ok) return resolved.result;
+        label = resolved.client.role;
+        payload = (yield* call({
+          tool: "inspect_ui",
+          args,
+          context,
+          endpoint: StudioEndpoints.inspectUi,
+          data,
+          target: resolved.client.role,
+          instanceId: resolved.client.instanceId,
+          timeoutMs: 30_000,
+        })).payload;
+      } else {
+        const edit = yield* placeOf(args);
+        label = `plugin:${panel}`;
+        payload = (yield* call({
+          tool: "inspect_ui",
+          args,
+          context,
+          endpoint: StudioEndpoints.inspectUi,
+          data,
+          target: "edit",
+          instanceId: edit.instanceId,
+          timeoutMs: 30_000,
+        })).payload;
+      }
       if (isFailurePayload(payload) || !isRecord(payload) || !Array.isArray(payload.elements)) {
         const failure =
           outdatedPlugin(payload) ??
           (isRecord(payload)
-            ? jsonResult({ ...payload, target: resolved.client.role })
+            ? jsonResult({ ...payload, target: label })
             : errorResult("ui_inspection_failed", "The client returned no UI data."));
         return failure;
       }
@@ -2077,8 +2109,9 @@ const make = Effect.gen(function* () {
       const base = {
         success: true,
         mode,
-        target: resolved.client.role,
+        target: label,
         source: payload.source,
+        ...(panel === undefined ? {} : { panelOpen: payload.panelOpen, untrusted: untrustedNote }),
         root: payload.root,
         viewport,
         limits: payload.limits,
@@ -2102,6 +2135,70 @@ const make = Effect.gen(function* () {
       }
       return jsonResult({ ...base, elements });
     }).pipe(Effect.catch((error) => Effect.succeed(requestFailure(error))));
+
+  let windowsApi: StudioWindowsApi | string | undefined;
+  const studioWindows = () => {
+    if (windowsApi === undefined) {
+      if (platform !== "win32") {
+        windowsApi = `Clicking and typing in plugin panels needs Windows; this Harp server runs on ${platform}.`;
+      } else {
+        try {
+          windowsApi = loadStudioWindowsApi();
+        } catch (cause) {
+          windowsApi = `Harp could not load Windows input: ${String(cause)}`;
+        }
+      }
+    }
+    return windowsApi;
+  };
+
+  const panelDeps = Effect.fn("StudioTools.panelDeps")(function* (
+    tool: string,
+    args: Args,
+    context: StudioToolContext,
+  ) {
+    const edit = yield* placeOf(args);
+    return {
+      place: edit.instanceId,
+      windows: studioWindows,
+      ask: (endpoint: string, data: Args, summary?: string) =>
+        call({
+          tool,
+          args,
+          context,
+          endpoint,
+          data,
+          target: "edit",
+          instanceId: edit.instanceId,
+          timeoutMs: 30_000,
+          summary,
+        }).pipe(Effect.map(({ payload }) => payload)),
+    };
+  });
+
+  const interactUi = (args: Args, context: StudioToolContext): Effect.Effect<StudioToolResult> => {
+    const panel = pluginTarget(args.target);
+    if (panel === undefined) {
+      return clientCall(
+        "interact_ui",
+        StudioEndpoints.interactUi,
+        (input) => ({
+          action: input.action,
+          selector: input.selector,
+          text: input.text,
+          canvas_position: input.canvas_position,
+        }),
+        false,
+      )(args, context);
+    }
+    return Effect.gen(function* () {
+      const deps = yield* panelDeps("interact_ui", args, context);
+      if (args.action === "open" || args.action === "close") {
+        return yield* openPluginPanel(deps, panel, args.action === "open");
+      }
+      return yield* interactPluginPanel(deps, panel, args);
+    }).pipe(Effect.catch((error) => Effect.succeed(requestFailure(error))));
+  };
 
   /** Forwards to the chosen playtest client (UI interaction) or the client-or-edit view (input). */
   const clientCall =
@@ -4538,7 +4635,7 @@ const make = Effect.gen(function* () {
       name: "inspect_ui",
       title: "Inspect live UI",
       description:
-        'Live PlayerGui of a playtest client (target client-N, default the first client): every ScreenGui and GuiObject with role, on-screen rectangle, effective visibility, clipping, scrolling, text facts and whether it can take input. mode "audit" adds findings to fix: text_overflow, text_obscured, text_straddles_edge, content_beyond_scroll, element_outside_viewport, fully_clipped_interactive, zero_size_interactive. mode "snapshot" is compact. root {path|ref} limits it to a subtree.',
+        'Live PlayerGui of a playtest client (target client-N, default the first client), or a panel of another plugin in edit (target "plugin:<panel>"; target "plugins" lists panels with open/allowed state): every ScreenGui and GuiObject with role, on-screen rectangle, effective visibility, clipping, scrolling, text facts and whether it can take input. mode "audit" adds findings to fix: text_overflow, text_obscured, text_straddles_edge, content_beyond_scroll, element_outside_viewport, fully_clipped_interactive, zero_size_interactive. mode "snapshot" is compact. root {path|ref} limits it to a subtree.',
       inputSchema: object({
         mode: { type: "string", enum: ["inspect", "audit", "snapshot"] },
         root: { type: "object", properties: { path: { type: "string" }, ref: { type: "string" } } },
@@ -4557,12 +4654,12 @@ const make = Effect.gen(function* () {
       name: "interact_ui",
       title: "Use live UI",
       description:
-        "Acts on one element of a playtest client's UI with real input after checking it can take input: click, focus, type (text), scroll_into_view, set_scroll (canvas_position {x,y}). selector fields must all match exactly: ref, path, name, class, role, text, ancestor, visible_only. Matching several elements is an error listing them.",
+        "Acts on one element of a playtest client's UI with real input after checking it can take input: click, focus, type (text), scroll_into_view, set_scroll (canvas_position {x,y}). selector fields must all match exactly: ref, path, name, class, role, text, ancestor, visible_only. Matching several elements is an error listing them. target \"plugin:<panel>\" acts in another plugin's panel instead, plus open and close (no selector); any visible element there is clickable, so click a field that only shows a label before typing into it. Clicks and typing there wait for the user's approval of that panel in Studio's Harp panel, and what the plugin does is outside undo.",
       inputSchema: object(
         {
           action: {
             type: "string",
-            enum: ["click", "focus", "type", "scroll_into_view", "set_scroll"],
+            enum: ["click", "focus", "type", "scroll_into_view", "set_scroll", "open", "close"],
           },
           selector: { type: "object" },
           text: { type: "string" },
@@ -4573,20 +4670,10 @@ const make = Effect.gen(function* () {
           target: { type: "string" },
           ...instanceIdProperty,
         },
-        ["action", "selector"],
+        ["action"],
       ),
       risk: "mutation",
-      run: clientCall(
-        "interact_ui",
-        StudioEndpoints.interactUi,
-        (args) => ({
-          action: args.action,
-          selector: args.selector,
-          text: args.text,
-          canvas_position: args.canvas_position,
-        }),
-        false,
-      ),
+      run: interactUi,
     },
     {
       name: "simulate_mouse_input",

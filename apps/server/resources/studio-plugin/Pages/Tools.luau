@@ -37,8 +37,35 @@ function Page.create(frame: Frame)
 		State.setToggle("disabledTools", disabled)
 	end
 
+	local function panelsCard()
+		local allowed = State.toggles.pluginPanels or {}
+		local keys = {}
+		for key in State.panelRequests do
+			table.insert(keys, key)
+		end
+		for key in allowed do
+			if State.panelRequests[key] == nil then
+				table.insert(keys, key)
+			end
+		end
+		if #keys == 0 then
+			return
+		end
+		table.sort(keys)
+		local card = Kit.card(body, -1, "PluginPanels")
+		Kit.row({ title = "Plugin panels", hint = "Panels of other plugins that agents may click and type in. Their changes skip Harp's undo.", parent = card, order = 0 })
+		for i, key in keys do
+			local on = allowed[key] == true
+			local hint = if on then "Allowed" elseif State.panelRequests[key] then "An agent asked to use this panel" else "Not allowed"
+			Kit.row({ title = State.panelRequests[key] or key, hint = hint, trailWidth = 46, trail = Kit.switch(on, nil, function()
+				State.setPanelAllowed(key, not on)
+			end), indent = 12, divider = true, parent = card, order = i })
+		end
+	end
+
 	refresh = function()
 		Kit.clear(body)
+		panelsCard()
 		local text = string.lower(query.Text)
 		local disabled = State.toggles.disabledTools or {}
 		local shown = 0
@@ -86,6 +113,23 @@ function Page.create(frame: Frame)
 
 	query:GetPropertyChangedSignal("Text"):Connect(function()
 		refresh()
+	end)
+
+	local lastPanels = ""
+	State.onChanged(function()
+		local parts = {}
+		for key, title in State.panelRequests do
+			table.insert(parts, key .. "=" .. title)
+		end
+		for key in State.toggles.pluginPanels or {} do
+			table.insert(parts, key)
+		end
+		table.sort(parts)
+		local current = table.concat(parts, "|")
+		if current ~= lastPanels then
+			lastPanels = current
+			refresh()
+		end
 	end)
 
 	return { refresh = refresh, shown = refresh }

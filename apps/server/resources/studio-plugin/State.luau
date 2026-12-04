@@ -24,7 +24,8 @@ State.placeName = nil
 State.activity = {}
 State.inFlight = 0
 State.notice = nil
-State.toggles = { paused = false, readOnly = false, allowLuau = true, disabledTools = {} }
+State.toggles = { paused = false, readOnly = false, allowLuau = true, disabledTools = {}, pluginPanels = {} }
+State.panelRequests = {}
 State.transportLog = {}
 
 local listeners = {}
@@ -70,11 +71,20 @@ function State.loadToggles()
 				end
 			end
 		end
+		local panels = {}
+		if type(saved.pluginPanels) == "table" then
+			for key, allowed in saved.pluginPanels do
+				if type(key) == "string" and allowed == true then
+					panels[key] = true
+				end
+			end
+		end
 		State.toggles = {
 			paused = saved.paused == true,
 			readOnly = saved.readOnly == true,
 			allowLuau = saved.allowLuau ~= false,
 			disabledTools = disabled,
+			pluginPanels = panels,
 		}
 	end
 end
@@ -92,6 +102,18 @@ function State.setToolEnabled(name: string, enabled: boolean)
 	local disabled = table.clone(State.toggles.disabledTools or {})
 	disabled[name] = if enabled then nil else true
 	State.setToggle("disabledTools", disabled)
+end
+
+function State.setPanelAllowed(key: string, allowed: boolean)
+	local panels = table.clone(State.toggles.pluginPanels or {})
+	panels[key] = if allowed then true else nil
+	if allowed then
+		State.panelRequests[key] = nil
+		if next(State.panelRequests) == nil and State.notice and string.find(State.notice, "plugin panel", 1, true) then
+			State.notice = nil
+		end
+	end
+	State.setToggle("pluginPanels", panels)
 end
 
 function State.toolEnabled(name: string?): boolean
