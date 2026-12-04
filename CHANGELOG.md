@@ -10,6 +10,14 @@ each version's section as that release's notes. Newest version first:
 - **Title** — description   (under New, titled items show as cards)
 -->
 
+## 2.23.0 · 2026-12-04
+
+> Agents can now press buttons and type in other plugins' panels in Studio, once you allow each panel.
+
+### New
+
+- **Agents can use other plugins' panels** — Agents can read any plugin's panel in Studio, docked or floating, and open or close it. To let them click its buttons or type in its fields, allow that panel under **Plugin panels** on the **Tools** page of Studio's Harp panel; Harp asks there the first time. Input goes straight to the panel, so your mouse and keyboard stay yours. What the plugin does is outside Harp's undo. Clicking and typing work on Windows only.
+
 ## 2.22.0 · 2026-12-03
 
 > Several agents can now build in one Studio place at the same time, and Harp is a lighter, local-only app.
