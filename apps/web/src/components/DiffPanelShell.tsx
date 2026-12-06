@@ -11,7 +11,9 @@ import { Skeleton } from "./ui/skeleton";
 export function DiffPanelShell(props: { header: ReactNode; children: ReactNode }) {
   return (
     <div className="flex h-full w-full min-w-0 flex-col bg-background">
-      <PanelSubheader className="justify-between gap-2">{props.header}</PanelSubheader>
+      <PanelSubheader className="@container/diff-header justify-between gap-2">
+        {props.header}
+      </PanelSubheader>
       {props.children}
     </div>
   );

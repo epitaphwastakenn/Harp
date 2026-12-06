@@ -1,5 +1,8 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { m } from "~/i18n/messages";
 import type { SnapShotModifier, SnapShotShortcut } from "@t3tools/contracts";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
+import { useGT } from "gt-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { getDesktopSnapShotBridge } from "../../lib/desktopSnapShot";
 import { formatSnapShotShortcutLabel } from "../../lib/snapShotShortcut";
@@ -36,6 +39,7 @@ export function useSnapShotShortcutRecorder({
   onStart?: () => void;
   onError: (message: string) => void;
 }) {
+  const gt = useGT();
   const bridge = getDesktopSnapShotBridge();
   const [recording, setRecording] = useState(false);
   const [requests] = useState(createRecordingRequestTracker);
@@ -58,7 +62,11 @@ export function useSnapShotShortcutRecorder({
     } catch (error) {
       if (!requests.owns(request)) return;
       requests.clear();
-      onError(error instanceof Error ? error.message : "Could not start shortcut recording.");
+      onError(
+        error instanceof Error
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Could not start shortcut recording.`,
+      );
     }
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the desktop bridge's SnapShot shortcut suppression on unmount
@@ -109,15 +117,15 @@ export function useSnapShotShortcutRecorder({
         size="xs"
         variant={recording ? "secondary" : "outline"}
         disabled={disabled}
-        aria-label={`Record snapshot shortcut, currently ${formatSnapShotShortcutLabel(shortcut)}`}
+        aria-label={gt`Record snapshot shortcut, currently ${{ shortcut: formatSnapShotShortcutLabel(shortcut) }}`}
         aria-pressed={recording}
-        data-keybinding-capture=""
+        data-keybinding-capture={recording ? "" : undefined}
         onClick={() => void startRecording()}
         onKeyDown={recordShortcut}
         onKeyUp={(event) => heldModifierCodes.current.delete(event.code)}
         onBlur={stopRecording}
       >
-        {recording ? "Press shortcut…" : <SnapShotShortcutKeys shortcut={shortcut} />}
+        {recording ? gt`Press shortcut…` : <SnapShotShortcutKeys shortcut={shortcut} />}
       </Button>
     ),
   };

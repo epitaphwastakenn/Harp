@@ -6,6 +6,7 @@ import {
   subagentGroupSummary,
   summarizeSubagentStatuses,
 } from "@t3tools/client-runtime/state/subagent-display";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { memo, use, useState } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
@@ -18,6 +19,13 @@ import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
   const { item, visibility } = row.projectedItem;
+  const retryRunId =
+    visibility === "local" &&
+    item.type === "run_interrupt_result" &&
+    item.runId !== null &&
+    ctx.retryableWorkspacePreparationRunIds.has(item.runId)
+      ? item.runId
+      : null;
   if (item.type === "subagent" && (row.subagents?.length ?? 1) > 1) {
     return <V2SubagentGroup key={row.id} row={row} />;
   }
@@ -30,6 +38,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       />
     );
   }
+  if (item.type === "feedback_request" || item.type === "handoff_request") return null;
   return (
     <V2LifecycleRow
       environmentId={ctx.activeThreadEnvironmentId}
@@ -37,6 +46,9 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       resourceSummary={row.resourceSummary}
       runs={ctx.runs}
       onOpenThread={ctx.onOpenThread}
+      onRetryWorkspacePreparation={
+        retryRunId === null ? undefined : () => ctx.onRetryWorkspacePreparation?.(retryRunId)
+      }
     />
   );
 }
@@ -47,6 +59,8 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
   row: Extract<TimelineRow, { kind: "event" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const m = useMessages();
   const groupId = `subagent-group:${row.id}`;
   const [expanded, setExpanded] = useState(() =>
     ctx.workGroupViewState.expandedEntries.has(groupId),
@@ -69,11 +83,20 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
       completedAt: live?.completedAt ?? item.completedAt,
     };
   });
-  const summary = subagentGroupSummary(agents);
-  const label = `${members.length} ${members.length === 1 ? "subagent" : "subagents"}`;
-  const statusSummary = summarizeSubagentStatuses(agents.map(({ status }) => status));
+  const summary = subagentGroupSummary(agents, m);
+  const label = gt`${plural(
+    { count: members.length },
+    {
+      one: part`${{ count: members.length }} subagent`,
+      other: part`${{ count: members.length }} subagents`,
+    },
+  )}`;
+  const statusSummary = summarizeSubagentStatuses(
+    agents.map(({ status }) => status),
+    m,
+  );
   const toggleExpanded = (open: boolean) => {
-    ctx.onToggleWorkEntry(row.id, expanded);
+    ctx.onToggleWorkEntry(row.id);
     if (open) ctx.workGroupViewState.expandedEntries.add(groupId);
     else ctx.workGroupViewState.expandedEntries.delete(groupId);
     setExpanded(open);

@@ -1,3 +1,4 @@
+import { T } from "gt-react";
 import { SquarePenIcon } from "lucide-react";
 
 import { openCommandPalette } from "../commandPaletteBus";
@@ -16,9 +17,11 @@ export function NoActiveThreadState() {
         <Empty className="flex-1">
           <EmptyHeader>
             <HarpMascot scene="resting" className="mb-6 h-20 w-auto" />
-            <EmptyTitle>Pick a thread to continue</EmptyTitle>
+            <EmptyTitle>
+              <T>Pick a thread to continue</T>
+            </EmptyTitle>
             <EmptyDescription>
-              Select an existing thread or create a new one to get started.
+              <T>Select an existing thread or create a new one to get started.</T>
             </EmptyDescription>
             <Button
               size="sm"
@@ -26,7 +29,7 @@ export function NoActiveThreadState() {
               onClick={() => openCommandPalette({ open: "new-thread-in" })}
             >
               <SquarePenIcon />
-              New thread
+              <T>New thread</T>
             </Button>
           </EmptyHeader>
         </Empty>

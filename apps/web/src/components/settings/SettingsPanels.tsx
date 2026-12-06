@@ -1,6 +1,15 @@
 import { NotificationSettings } from "./NotificationSettings";
 import { SnoozePresetsRow } from "./SnoozePresetsSettings";
 import { SnapShotSettings } from "./SnapShotSettings";
+import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import {
+  isDefaultThreadDetailsOrder,
+  isDefaultThreadDetailsVisibility,
+  resolveThreadDetailsOrder,
+  resolveThreadDetailsVisibility,
+  RESET_THREAD_DETAILS_ITEMS,
+} from "../chat/threadDetailsItems";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -31,7 +40,7 @@ import {
   ToolCallVisibility,
   type UnifiedSettings,
 } from "@t3tools/contracts/settings";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { useThrottledRange } from "../../hooks/useThrottledRange";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
@@ -42,8 +51,10 @@ import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateCheckError,
+  getDesktopUpdateActionError,
   getDesktopUpdateDisabledReason,
   getDesktopUpdateInstallConfirmationMessage,
+  installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
@@ -360,8 +371,18 @@ function AboutVersionSection() {
         setIsUpdateActionPending(false);
         return;
       }
-      void bridge
-        .installUpdate()
+      void installDesktopUpdate(bridge)
+        .then((result) => {
+          const actionError = getDesktopUpdateActionError(result);
+          if (!actionError) return;
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not install update",
+              description: actionError,
+            }),
+          );
+        })
         .catch((error: unknown) => {
           toastManager.add(
             stackedThreadToast({
@@ -534,6 +555,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   } = useTheme();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
 
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,
@@ -568,6 +590,14 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? ["Diff colors"]
       : []),
     ...(settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? ["Chat width"] : []),
+    ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
+      ? ["HTML preview width"]
+      : []),
+    ...(!isDefaultThreadDetailsVisibility(resolveThreadDetailsVisibility(settings)) ||
+    !isDefaultThreadDetailsOrder(resolveThreadDetailsOrder(settings))
+      ? ["Thread details"]
+      : []),
+    ...(hiddenNavigationEntries.length > 0 ? ["Navigation entries"] : []),
     ...(settings.mathRenderingEnabled !== DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled
       ? ["Render math"]
       : []),
@@ -706,8 +736,14 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.confirmThreadArchive !== DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive
       ? ["Archive confirmation"]
       : []),
+    ...(settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose
+      ? ["Terminal close confirmation"]
+      : []),
     ...(settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete
       ? ["Delete confirmation"]
+      : []),
+    ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget
+      ? ["Open subagents and side chats in"]
       : []),
     ...(settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? ["Quit shortcut"] : []),
     ...(isTextGenerationModelDirty ? ["Text generation model"] : []),
@@ -776,6 +812,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+      htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
+      ...RESET_THREAD_DETAILS_ITEMS,
+      sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
+      fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       scrollbarSize: DEFAULT_UNIFIED_SETTINGS.scrollbarSize,
       language: DEFAULT_UNIFIED_SETTINGS.language,
@@ -829,6 +869,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
+      confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
       confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
@@ -861,6 +902,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
     });
+    setHiddenNavigationEntries([]);
     onRestored?.();
   };
 
@@ -1126,6 +1168,7 @@ export function GeneralSettingsPanel() {
   const textGenerationModelSelection = resolveAppModelSelectionState(
     settings,
     textGenerationProviders,
+    textGenerationTargets.entries,
   );
   const textGenInstanceId = textGenerationModelSelection.instanceId;
   const textGenModel = textGenerationModelSelection.model;
@@ -1199,11 +1242,12 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <ProjectDefaultsSettings category="general" />
       {scope.kind === "project" || scope.kind === "checkout" ? null : (
-        <SettingsSection id="snooze" title={gt("Snooze")}>
+        <SettingsSection id="snooze" title={gt`Snooze`}>
           <SnoozePresetsRow />
         </SettingsSection>
       )}
-      <SettingsSection id="organization" title={gt("Organization")}>
+      <SettingsSection id="organization" title={gt`Organization`}>
+        <SidebarNavigationSettings />
         <SettingsRow
           {...setting("project-grouping")}
           description={<T>Combine matching repositories across environments.</T>}
@@ -1235,7 +1279,7 @@ export function GeneralSettingsPanel() {
                   ),
                 });
               }}
-              aria-label={gt("Project grouping")}
+              aria-label={gt`Project grouping`}
             />
           }
         />
@@ -1264,7 +1308,7 @@ export function GeneralSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt("Project order")}>
+              <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt`Project order`}>
                 <SelectValue>
                   {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[settings.sidebarProjectSortOrder])}
                 </SelectValue>
@@ -1297,7 +1341,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ autoResumeLimitedThreads: Boolean(checked) })
               }
-              aria-label={gt("Resume after usage limits")}
+              aria-label={gt`Resume after usage limits`}
             />
           }
         />
@@ -1315,7 +1359,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ snoozeLimitedThreads: Boolean(checked) })
               }
-              aria-label={gt("Snooze until limits reset")}
+              aria-label={gt`Snooze until limits reset`}
             />
           }
         />
@@ -1352,7 +1396,7 @@ export function GeneralSettingsPanel() {
               <SelectTrigger
                 size="sm"
                 className="w-full sm:w-56"
-                aria-label={gt("Compact idle threads")}
+                aria-label={gt`Compact idle threads`}
               >
                 <SelectValue>
                   {(value: string | null) =>
@@ -1411,7 +1455,7 @@ export function GeneralSettingsPanel() {
                   onCheckedChange={(checked) =>
                     updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
                   }
-                  aria-label={gt("Auto-settle merged threads")}
+                  aria-label={gt`Auto-settle merged threads`}
                 />
               }
             />
@@ -1446,7 +1490,7 @@ export function GeneralSettingsPanel() {
                       sidebarAutoSettleAfterDays: checked ? AUTO_SETTLE_DEFAULT_DAYS : null,
                     })
                   }
-                  aria-label={gt("Auto-settle inactive threads")}
+                  aria-label={gt`Auto-settle inactive threads`}
                 />
               }
             />
@@ -1484,7 +1528,7 @@ export function GeneralSettingsPanel() {
                     onCheckedChange={(checked) =>
                       updateSettings({ sidebarAutoSettleKeepPullRequests: checked })
                     }
-                    aria-label={gt("Keep threads with a PR")}
+                    aria-label={gt`Keep threads with a PR`}
                   />
                 }
               />
@@ -1493,7 +1537,7 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="notifications" title={gt("Notifications")}>
+      <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
         <SettingsRow
           {...setting("harness-sound-volume")}
@@ -1535,7 +1579,7 @@ export function GeneralSettingsPanel() {
             <Switch
               checked={settings.inAppNotificationsEnabled}
               onCheckedChange={(checked) => updateSettings({ inAppNotificationsEnabled: checked })}
-              aria-label={gt("In-app notifications")}
+              aria-label={gt`In-app notifications`}
             />
           }
         />
@@ -1557,7 +1601,7 @@ export function GeneralSettingsPanel() {
                 if (value) updateSettings({ language: value });
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Language")}>
+              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Language`}>
                 <SelectValue>
                   {languageValue === SYSTEM_LANGUAGE
                     ? m(TIMESTAMP_FORMAT_LABELS.locale)
@@ -1601,11 +1645,7 @@ export function GeneralSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger
-                size="sm"
-                className="w-full sm:w-40"
-                aria-label={gt("Timestamp format")}
-              >
+              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Timestamp format`}>
                 <SelectValue>{m(TIMESTAMP_FORMAT_LABELS[settings.timestampFormat])}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -1624,7 +1664,7 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="diffs" title={gt("Diffs")}>
+      <SettingsSection id="diffs" title={gt`Diffs`}>
         <SettingsRow
           {...setting("hide-whitespace-changes")}
           description={<T>Set whether the diff panel ignores whitespace-only edits by default.</T>}
@@ -1646,7 +1686,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ diffIgnoreWhitespace: Boolean(checked) })
               }
-              aria-label={gt("Hide whitespace changes by default")}
+              aria-label={gt`Hide whitespace changes by default`}
             />
           }
         />
@@ -1682,7 +1722,7 @@ export function GeneralSettingsPanel() {
               <SelectTrigger
                 size="sm"
                 className="w-full sm:w-40"
-                aria-label={gt("Default diff file state")}
+                aria-label={gt`Default diff file state`}
               >
                 <SelectValue>{settings.diffFilesCollapsed ? "Collapsed" : "Expanded"}</SelectValue>
               </SelectTrigger>
@@ -1721,7 +1761,7 @@ export function GeneralSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Diff layout")}>
+              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Diff layout`}>
                 <SelectValue>{DIFF_LAYOUT_LABELS[settings.diffLayout]}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -1765,7 +1805,7 @@ export function GeneralSettingsPanel() {
               <SelectTrigger
                 size="sm"
                 className="w-full sm:w-44"
-                aria-label={gt("Diff presentation")}
+                aria-label={gt`Diff presentation`}
               >
                 <SelectValue>{DIFF_PRESENTATION_LABELS[settings.diffPresentation]}</SelectValue>
               </SelectTrigger>
@@ -1785,7 +1825,7 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="composer" title={gt("Composer")}>
+      <SettingsSection id="composer" title={gt`Composer`}>
         <SettingsRow
           serverScoped
           settingKeys={["responseStreamingMode"]}
@@ -1819,7 +1859,7 @@ export function GeneralSettingsPanel() {
               <SelectTrigger
                 size="sm"
                 className="w-full sm:w-56"
-                aria-label={gt("Response streaming")}
+                aria-label={gt`Response streaming`}
               >
                 <SelectValue>
                   {(value: ResponseStreamingMode | null) =>
@@ -1864,7 +1904,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ proactivePanelsEnabled: Boolean(checked) })
               }
-              aria-label={gt("Proactive panels")}
+              aria-label={gt`Proactive panels`}
             />
           }
         />
@@ -1891,7 +1931,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ showSkillsInSlashMenu: Boolean(checked) })
               }
-              aria-label={gt("Show skills in slash menu")}
+              aria-label={gt`Show skills in slash menu`}
             />
           }
         />
@@ -1917,7 +1957,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ composerRichTextEnabled: Boolean(checked) })
               }
-              aria-label={gt("Rich text composer")}
+              aria-label={gt`Rich text composer`}
             />
           }
         />
@@ -1949,7 +1989,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ voiceLivePreviewEnabled: Boolean(checked) })
               }
-              aria-label={gt("Live transcription preview")}
+              aria-label={gt`Live transcription preview`}
             />
           }
         />
@@ -1980,7 +2020,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ composerCollapseOnScroll: Boolean(checked) })
               }
-              aria-label={gt("Collapse composer on scroll")}
+              aria-label={gt`Collapse composer on scroll`}
             />
           }
         />
@@ -2008,7 +2048,7 @@ export function GeneralSettingsPanel() {
               <SelectTrigger
                 size="sm"
                 className="w-auto min-w-0 max-w-full"
-                aria-label={gt("Send shortcut")}
+                aria-label={gt`Send shortcut`}
               >
                 <SelectValue>
                   {
@@ -2062,7 +2102,7 @@ export function GeneralSettingsPanel() {
               <SelectTrigger
                 size="sm"
                 className="w-auto min-w-0"
-                aria-label={gt("Follow-up behavior")}
+                aria-label={gt`Follow-up behavior`}
               >
                 <SelectValue>
                   {settings.followUpBehavior === "queue" ? "Queue" : "Steer"}
@@ -2100,7 +2140,7 @@ export function GeneralSettingsPanel() {
               settingKeys={["suggestNextPrompt"]}
               checked={settings.suggestNextPrompt}
               onCheckedChange={(checked) => updateSettings({ suggestNextPrompt: Boolean(checked) })}
-              aria-label={gt("Suggest the next prompt")}
+              aria-label={gt`Suggest the next prompt`}
             />
           }
         />
@@ -2137,7 +2177,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ suggestNextPromptOtherProviders: Boolean(checked) })
               }
-              aria-label={gt("Also suggest for other providers")}
+              aria-label={gt`Also suggest for other providers`}
             />
           }
         />
@@ -2155,22 +2195,22 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ showThinkingTraces: Boolean(checked) })
               }
-              aria-label={gt("Show provider thinking traces")}
+              aria-label={gt`Show provider thinking traces`}
             />
           }
         />
       </SettingsSection>
 
-      <SettingsSection id="activity" title={gt("Activity")}>
+      <SettingsSection id="activity" title={gt`Activity`}>
         <ToolCallVisibilityRow />
       </SettingsSection>
 
-      <SettingsSection id="screen-reader" title={gt("Screen reader")}>
+      <SettingsSection id="screen-reader" title={gt`Screen reader`}>
         <ScreenReaderAnnouncementsRow />
         <ScreenReaderWindowTitleRow />
       </SettingsSection>
 
-      <SettingsSection id="updates" title={gt("Updates")}>
+      <SettingsSection id="updates" title={gt`Updates`}>
         <SettingsRow
           serverScoped
           settingKeys={["enableProviderUpdateChecks"]}
@@ -2201,7 +2241,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ enableProviderUpdateChecks: Boolean(checked) })
               }
-              aria-label={gt("Check provider versions")}
+              aria-label={gt`Check provider versions`}
             />
           }
         />
@@ -2243,7 +2283,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ continueThreadsAfterServerUpdate: Boolean(checked) })
               }
-              aria-label={gt("Continue threads after restarts")}
+              aria-label={gt`Continue threads after restarts`}
             />
           }
         />
@@ -2278,13 +2318,13 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ keepAwakeWhileAgentsWork: Boolean(checked) })
               }
-              aria-label={gt("Keep awake while agents work")}
+              aria-label={gt`Keep awake while agents work`}
             />
           }
         />
       </SettingsSection>
 
-      <SettingsSection id="projects-and-threads" title={gt("Projects & threads")}>
+      <SettingsSection id="projects-and-threads" title={gt`Projects & threads`}>
         <SettingsRow
           serverScoped
           settingKeys={["newWorktreesStartFromOrigin"]}
@@ -2317,7 +2357,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ newWorktreesStartFromOrigin: Boolean(checked) })
               }
-              aria-label={gt("Start new worktrees from remote by default")}
+              aria-label={gt`Start new worktrees from remote by default`}
             />
           }
         />
@@ -2347,7 +2387,7 @@ export function GeneralSettingsPanel() {
               onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
               placeholder={mixedAddProjectBaseDirectory ? "Mixed" : "~/"}
               spellCheck={false}
-              aria-label={gt("Add project base directory")}
+              aria-label={gt`Add project base directory`}
             />
           }
         />
@@ -2371,13 +2411,13 @@ export function GeneralSettingsPanel() {
               settingKeys={["ghqCloneLayout"]}
               checked={settings.ghqCloneLayout}
               onCheckedChange={(checked) => updateSettings({ ghqCloneLayout: Boolean(checked) })}
-              aria-label={gt("Clone into host folders")}
+              aria-label={gt`Clone into host folders`}
             />
           }
         />
       </SettingsSection>
 
-      <SettingsSection id="confirmations" title={gt("Confirmations")}>
+      <SettingsSection id="confirmations" title={gt`Confirmations`}>
         <SettingsRow
           {...setting("unpin-confirmation")}
           description={<T>Ask before unpinning a thread from the pinned section.</T>}
@@ -2399,7 +2439,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ confirmThreadUnpin: Boolean(checked) })
               }
-              aria-label={gt("Confirm thread unpinning")}
+              aria-label={gt`Confirm thread unpinning`}
             />
           }
         />
@@ -2427,7 +2467,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ confirmThreadArchive: Boolean(checked) })
               }
-              aria-label={gt("Confirm thread archiving")}
+              aria-label={gt`Confirm thread archiving`}
             />
           }
         />
@@ -2453,8 +2493,83 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ confirmThreadDelete: Boolean(checked) })
               }
-              aria-label={gt("Confirm thread deletion")}
+              aria-label={gt`Confirm thread deletion`}
             />
+          }
+        />
+
+        <SettingsRow
+          {...setting("terminal-close-confirmation")}
+          description={<T>Ask before closing terminals and stopping their running processes.</T>}
+          resetAction={
+            settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose ? (
+              <SettingResetButton
+                label="terminal close confirmation"
+                onClick={() =>
+                  updateSettings({
+                    confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.confirmTerminalClose}
+              onCheckedChange={(checked) =>
+                updateSettings({ confirmTerminalClose: Boolean(checked) })
+              }
+              aria-label={gt`Confirm terminal closing`}
+            />
+          }
+        />
+
+        <SettingsRow
+          {...setting("side-thread-open-target")}
+          description={
+            settings.sideThreadOpenTarget === "panel"
+              ? gt`Where a click opens a subagent, a side chat, or a thread on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the main view instead.`
+              : gt`Where a click opens a subagent, a side chat, or a thread on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the side panel instead.`
+          }
+          resetAction={
+            settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget ? (
+              <SettingResetButton
+                label="where subagents and side chats open"
+                onClick={() =>
+                  updateSettings({
+                    sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.sideThreadOpenTarget}
+              onValueChange={(value) => {
+                if (value === "panel" || value === "main") {
+                  updateSettings({ sideThreadOpenTarget: value });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-auto min-w-0"
+                aria-label={gt`Open subagents and side chats in`}
+              >
+                <SelectValue>
+                  {settings.sideThreadOpenTarget === "panel" ? gt`Side panel` : gt`Main view`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="panel">
+                  <T>Side panel</T>
+                </SelectItem>
+                <SelectItem value="main">
+                  <T>Main view</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
           }
         />
 
@@ -2484,7 +2599,7 @@ export function GeneralSettingsPanel() {
                 <SelectTrigger
                   size="sm"
                   className="w-full sm:w-40"
-                  aria-label={gt("Quit shortcut behavior")}
+                  aria-label={gt`Quit shortcut behavior`}
                 >
                   <SelectValue>{QUIT_CONFIRMATION_MODE_LABELS[settings.confirmQuit]}</SelectValue>
                 </SelectTrigger>
@@ -2501,7 +2616,7 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="models" title={gt("Models")}>
+      <SettingsSection id="models" title={gt`Models`}>
         <SettingsRow
           serverScoped
           settingKeys={["textGenerationModelSelection"]}
@@ -2570,9 +2685,14 @@ export function GeneralSettingsPanel() {
                       textGenerationModelSelection: resolveAppModelSelectionState(
                         {
                           ...settings,
-                          textGenerationModelSelection: createModelSelection(instanceId, model),
+                          textGenerationModelSelection: pickModelSelection(
+                            textGenerationModelSelection,
+                            instanceId,
+                            model,
+                          ),
                         },
                         textGenerationProviders,
+                        textGenerationTargets.entries,
                       ),
                     });
                   }}
@@ -2597,6 +2717,7 @@ export function GeneralSettingsPanel() {
                             ),
                           },
                           textGenerationProviders,
+                          textGenerationTargets.entries,
                         ),
                       });
                     }}
@@ -2635,7 +2756,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ imageViewerEnabled: Boolean(checked) })
               }
-              aria-label={gt("Image viewer")}
+              aria-label={gt`Image viewer`}
             />
           }
         />
@@ -2780,7 +2901,7 @@ export function GeneralSettingsPanel() {
                       : null,
                   })
                 }
-                aria-label={gt("Use a separate diff review agent")}
+                aria-label={gt`Use a separate diff review agent`}
               />
             </div>
           }
@@ -2792,7 +2913,7 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="agent-instructions" title={gt("Agent instructions")}>
+      <SettingsSection id="agent-instructions" title={gt`Agent instructions`}>
         <SettingsRow
           serverScoped
           settingKeys={["sealsInstructions"]}
@@ -2816,7 +2937,7 @@ export function GeneralSettingsPanel() {
               }}
               rows={7}
               placeholder="Use concise answers. Run focused tests after edits."
-              aria-label={gt("Agent instructions (Seals.md)")}
+              aria-label={gt`Agent instructions (Seals.md)`}
             />
           </div>
         </SettingsRow>
@@ -2825,7 +2946,7 @@ export function GeneralSettingsPanel() {
 
       <SnapShotSettings />
 
-      <SettingsSection id="about" title={gt("About")}>
+      <SettingsSection id="about" title={gt`About`}>
         {isElectron || HOSTED_APP_CHANNEL ? (
           <AboutVersionSection />
         ) : (

@@ -67,7 +67,7 @@ const visibilityLayer = Layer.effect(
             : robloxProjectTarget(current, project, yield* openPlaces),
         );
         return isStudioRestricted(shell?.studioControls) &&
-          current.mcpServers[OFFICIAL_SERVER_ID] === undefined
+          current.globalMcpServers[OFFICIAL_SERVER_ID] === undefined
           ? new Set([...hidden, OFFICIAL_SERVER_ID])
           : hidden;
       }, noneHidden),

@@ -33,5 +33,5 @@ Harp devcontainer
                         prints (the bare forwarded port will not authenticate)
   cp .env.example .env  optional: local settings (public identifiers, not secrets)
 
-Details: docs/internals/devcontainer.md
+Details: docs/operations/01_devcontainer.md
 EOF

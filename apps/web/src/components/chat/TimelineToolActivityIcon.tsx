@@ -79,11 +79,11 @@ export function ToolActivityIconView(props: {
   fallbackName: WorkEntryIconName;
   className: string;
 }) {
-  const { resolvedTheme } = use(TimelineRowCtx);
   if (!props.icon) {
     return <WorkEntryIcon name={props.fallbackName} className={props.className} />;
   }
   if (props.icon._tag === "website") {
+    const { resolvedTheme } = use(TimelineRowCtx);
     const src = toolActivityFaviconUrl(props.icon, resolvedTheme, 32);
     return src ? (
       <ToolActivityImageIcon
@@ -98,6 +98,7 @@ export function ToolActivityIconView(props: {
     );
   }
   if (props.icon._tag === "themed-logo") {
+    const { resolvedTheme } = use(TimelineRowCtx);
     const src =
       resolvedTheme === "dark"
         ? (props.icon.logoUrlDark ?? props.icon.logoUrl)

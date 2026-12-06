@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - CLI integration spawns a fake agent from PATH.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -12,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
-import { vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { cli } from "../binCli.ts";
@@ -20,7 +21,7 @@ import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
-import { describeServerProcess } from "./triage.ts";
+import { describeServerProcess, matchAgentAnswer, pickAgent } from "./triage.ts";
 import { buildTriageLaunchPrompt } from "./triagePrompt.ts";
 
 it.effect("reports the version the running server recorded, not the CLI's", () =>
@@ -99,4 +100,33 @@ it.live("a failed agent launch points at the prompt it could not run", () =>
       Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer),
     ),
   ),
+);
+
+it.each([
+  { answer: "2", picked: "codex" },
+  { answer: "CLAUDE", picked: "claude" },
+  { answer: "3", picked: undefined },
+])("the agent picker reads $answer as $picked", ({ answer, picked }) => {
+  expect(matchAgentAnswer([{ id: "claude" }, { id: "codex" }], answer)?.id).toBe(picked);
+});
+
+it.effect.each([{ label: "Ctrl+C", key: "" }])(
+  "returns undefined when the agent picker is cancelled with $label",
+  ({ key }) =>
+    Effect.gen(function* () {
+      const input = new NodeStream.PassThrough();
+      const output = Object.assign(new NodeStream.PassThrough(), { isTTY: true });
+      output.once("data", () => input.write(key));
+
+      const picked = yield* pickAgent(
+        [
+          { id: "claude", label: "Claude Code" },
+          { id: "codex", label: "Codex" },
+        ],
+        input,
+        output,
+      );
+
+      assert.isUndefined(picked);
+    }),
 );

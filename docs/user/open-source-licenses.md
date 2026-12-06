@@ -1,12 +1,5 @@
 # Open source licenses
 
-Harp includes third-party software and adapted assets. To read their license and attribution
-notices:
+View third-party license and attribution notices (including optional on-demand device tools) inside Harp: open **Settings → General**, find **Open source licenses** under **About**, and choose **View licenses**.
 
-- Open **Settings → General**, find **Open source licenses** under **About**,
-  and select **View licenses**.
-
-The page lists the version when available, license identifier, and the parts of Harp that include
-or use the item. This also covers optional device tools that Harp installs on demand instead of
-bundling. Select a row to read the complete notice text. Use the search field to find a package,
-version, license, or app component.
+Search by package name, version, license, or component, and select any entry to read its full notice.

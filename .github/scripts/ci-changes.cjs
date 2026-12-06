@@ -13,7 +13,9 @@ const INERT = [
 ];
 
 // Shared test setup affects every package.
-const RUNS_EVERYTHING = [/^packages\/shared\/src\/(HostProcess|testing\/longTempDir)\.ts$/];
+const RUNS_EVERYTHING = [
+  /^packages\/shared\/src\/(HostProcess|testing\/(longTempDir|providerEnv|gitEnv|gitRepositoryEnv))\.ts$/,
+];
 
 // Includes cross-package reads absent from package.json dependencies.
 const EXTRA_OWNERS = [

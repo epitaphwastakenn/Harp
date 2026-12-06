@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -15,9 +16,7 @@ export function WizardPopup({
 }) {
   return (
     <DialogPopup {...props} size={size === "wide" ? "xl" : "lg"}>
-      <ScrollArea className="*:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4">
-        <div className="flex min-h-0 flex-col">{children}</div>
-      </ScrollArea>
+      <div className="flex min-h-0 flex-col overflow-x-clip">{children}</div>
     </DialogPopup>
   );
 }
@@ -77,9 +76,10 @@ export function WizardSteps({
   readonly isStepDisabled?: (step: number) => boolean;
   readonly onStepChange?: (step: number) => void;
 }) {
+  const gt = useGT();
   const Step = onStepChange ? "button" : "div";
   return (
-    <ol className="flex items-center gap-2" role="list" aria-label="Setup progress">
+    <ol className="flex items-center gap-2" role="list" aria-label={gt`Setup progress`}>
       {steps.map((step, index) => (
         <li
           key={step}
@@ -94,7 +94,11 @@ export function WizardSteps({
               onStepChange && "cursor-pointer disabled:cursor-default",
             )}
             aria-current={index === currentStep ? "step" : undefined}
-            aria-label={`${step}, step ${index + 1}${index < currentStep && summaries?.[index] ? `, ${summaries?.[index]}` : ""}`}
+            aria-label={
+              index < currentStep && summaries?.[index]
+                ? gt`${{ step }}, step ${{ number: index + 1 }}, ${{ summary: summaries[index] }}`
+                : gt`${{ step }}, step ${{ number: index + 1 }}`
+            }
             onClick={onStepChange ? () => onStepChange(index) : undefined}
           >
             <span
@@ -147,11 +151,12 @@ export function WizardPanel({
   readonly className?: string;
 }) {
   return (
-    <div
-      data-slot="dialog-panel"
-      className={cn("min-w-0 space-y-4 bg-foreground/[0.04] px-6 py-5", className)}
-    >
-      <AnimatedHeight holdHeight={holdHeight}>{children}</AnimatedHeight>
+    <div data-slot="dialog-panel" className="flex min-h-0 min-w-0 flex-col bg-foreground/[0.04]">
+      <ScrollArea>
+        <div className={cn("px-6 py-5", className)}>
+          <AnimatedHeight holdHeight={holdHeight}>{children}</AnimatedHeight>
+        </div>
+      </ScrollArea>
     </div>
   );
 }

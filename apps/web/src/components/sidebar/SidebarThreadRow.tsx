@@ -1,3 +1,4 @@
+import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
@@ -23,9 +24,11 @@ import { presentThreadState } from "@t3tools/shared/statusPresentation";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type ContextMenuSource,
   type EnvironmentMachineKind,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
@@ -77,25 +80,27 @@ import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   animateSidebarLayoutChanges,
-  hasUnseenCompletion,
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
-  resolveSidebarThreadStatus,
   resolveThreadLastVisitedAt,
-  shouldRecedeSidebarThread,
   resolveWorkingStartedAt,
   useRetainedValue,
   useSidebarRowSubscriptionLease,
   setFileDragActive,
   withoutRemovedCheckout,
 } from "../Sidebar.logic";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+  shouldRecedeThreadListRow,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
   ThreadPullRequestBadgeControl,
   ThreadPullRequestsMiniList,
   ThreadWorktreeIndicator,
   prStatusIndicator,
-  resolveThreadPullRequestBadge,
   terminalStatusFromRunningIds,
   type TerminalStatusIndicator,
   useLinkedThreadPullRequest,
@@ -117,6 +122,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { SidebarRowAction, SidebarRowActionSlot } from "./SidebarRowAction";
+import type { SidebarRowLayout } from "./sidebarRowLayout";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -148,7 +154,7 @@ function RelativeTimeLabel(props: { timestamp: string | null }) {
       );
 }
 
-function JumpHintBadge(props: { label: string }) {
+export function JumpHintBadge(props: { label: string }) {
   return (
     <Kbd aria-hidden className="absolute right-1.5 top-1/2 z-10 -translate-y-1/2">
       {props.label}
@@ -281,7 +287,11 @@ function SidebarThreadTooltip({
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/50 pt-2 pl-0.5 text-xs text-muted-foreground">
-              <ThreadPullRequestsMiniList pullRequests={thread.pullRequests} />
+              <ThreadPullRequestsMiniList
+                environmentId={thread.environmentId}
+                projectId={thread.projectId}
+                pullRequests={thread.pullRequests}
+              />
             </div>
           ) : null
         }
@@ -491,13 +501,15 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
-  variant: "card" | "slim";
+  variant: "card" | "slim" | "folder" | "folder-multiline";
+  layout?: SidebarRowLayout | undefined;
   // Folder-grouped inbox rows use a one-line presentation so the sidebar stays
   // dense without changing the full pinned/working card treatment.
-  compact: boolean;
-  folderTray: "middle" | "last" | null;
-  folderTrayIndented: boolean;
-  isFolderDropTarget: boolean;
+  compact?: boolean | undefined;
+  folderTray?: "middle" | "last" | null | undefined;
+  folderTrayIndented?: boolean | undefined;
+  isFolderDropTarget?: boolean | undefined;
+  multiplePullRequestsSupported?: boolean | undefined;
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -516,13 +528,17 @@ type SidebarThreadRowProps = {
   // Unlike isActive, never true for the ancestor standing in for an open
   // subagent: drafts and PR clicks care about which composer is on screen.
   isRouteThread: boolean;
-  openPullRequestsInRightPanel: boolean;
+  openPullRequestsInRightPanel?: boolean | undefined;
+  // Read at click time; a prop would re-render every row on entering or leaving a thread route.
+  readOpensPullRequestsInRightPanel?: (() => boolean) | undefined;
   jumpLabel: string | null;
-  currentEnvironmentId: string | null;
+  currentEnvironmentId?: string | null | undefined;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
-  scratchMachineLabel: string | null;
+  scratchMachineLabel?: string | null | undefined;
   project: EnvironmentProject | null;
+  /** Projects whose icons the row tries, in order, when its own checkout has none. */
+  projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
   projectDisplayName: string | null;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
@@ -534,7 +550,11 @@ type SidebarThreadRowProps = {
   onCancelRename: () => void;
   isRenaming: boolean;
   renamingTitle: string;
-  onContextMenu: (threadRef: ScopedThreadRef, position: { x: number; y: number }) => void;
+  onContextMenu: (
+    threadRef: ScopedThreadRef,
+    position: { x: number; y: number },
+    source: ContextMenuSource,
+  ) => void;
   onSettle: (threadRef: ScopedThreadRef) => void;
   onActionSweepStart: (
     threadRef: ScopedThreadRef,
@@ -546,6 +566,8 @@ type SidebarThreadRowProps = {
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
+  onSnooze?: ((threadRef: ScopedThreadRef, preset: { snoozedUntil: string }) => void) | undefined;
+  preview?: boolean | undefined;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -607,11 +629,17 @@ const topStatusGlyphs = {
 
 function resolveTopStatus(input: {
   thread: SidebarThreadSummary;
-  status: ReturnType<typeof resolveSidebarThreadStatus>;
+  status: ThreadListStatus;
   isWoke: boolean;
   isUnread: boolean;
 }): TopStatus | null {
   switch (input.status) {
+    case "connecting":
+      return { label: "Connecting", icon: "waiting", className: "text-muted-foreground" };
+    case "reconnecting":
+      return { label: "Reconnecting", icon: "waiting", className: "text-muted-foreground" };
+    case "offline":
+      return { label: "Offline", icon: "failed", className: "text-muted-foreground" };
     case "preparing":
       return { label: "Setting up", icon: "working", className: "text-info-foreground" };
     case "working":
@@ -630,6 +658,7 @@ function resolveTopStatus(input: {
         className: "text-warning-foreground",
       };
     case "input":
+    case "request":
       return {
         label: presentThreadState("needs-input").label,
         icon: "input",
@@ -655,7 +684,7 @@ function resolveTopStatus(input: {
   return null;
 }
 
-const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const {
     isRenaming,
     onCancelRename,
@@ -678,6 +707,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     variant,
     variantAction,
   } = props;
+  const compact = props.compact === true || variant === "folder" || variant === "folder-multiline";
+  const folderTray = props.folderTray ?? null;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
@@ -717,6 +748,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     leaseLiveStatus,
     thread.pullRequests,
     thread.branchPullRequest,
+    thread.projectId ?? undefined,
   );
   const branchTarget =
     leaseLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
@@ -735,7 +767,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     JSON.stringify([thread.environmentId, gitCwd]),
     gitStatus.data,
   );
-  const checkoutThread = withoutRemovedCheckout(thread, visibleGitStatus);
+  const checkoutThread = withoutRemovedCheckout(thread, visibleGitStatus, props.project);
   const pr = linkedPullRequestStatus?.pr ?? null;
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
   const currentLinkedPr = supportsMultiplePullRequests
@@ -743,7 +775,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     : null;
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveSidebarThreadStatus(thread);
+  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -752,7 +784,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     thread.settledOverride !== "settled";
   const shouldRecede =
     status !== "working" &&
-    shouldRecedeSidebarThread({
+    shouldRecedeThreadListRow({
       status,
       isUnread,
       isWoke,
@@ -784,8 +816,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
     : thread.modelSelection.model;
 
-  const isRemote = thread.environmentId !== props.currentEnvironmentId;
-  const showsScratchMachine = !checkoutThread.branch && props.scratchMachineLabel !== null;
+  const isRemote =
+    props.currentEnvironmentId !== undefined && thread.environmentId !== props.currentEnvironmentId;
+  const showsScratchMachine =
+    !checkoutThread.branch &&
+    props.scratchMachineLabel !== undefined &&
+    props.scratchMachineLabel !== null;
 
   const detailsTooltip = (
     <SidebarThreadTooltip
@@ -816,7 +852,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   };
   const handleContextMenu = (event: ReactMouseEvent) => {
     event.preventDefault();
-    onContextMenu(threadRef, { x: event.clientX, y: event.clientY });
+    onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
   };
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
@@ -886,7 +922,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
     if (!url) return;
-    const showInRightPanel = targetUrl !== undefined || openPullRequestsInRightPanel;
+    const showInRightPanel =
+      targetUrl !== undefined ||
+      (props.readOpensPullRequestsInRightPanel?.() ?? openPullRequestsInRightPanel === true);
     const openedInRightPanel = openPrLink(event, url, showInRightPanel ? threadRef : undefined);
     if (openedInRightPanel && showInRightPanel && !props.isRouteThread) {
       onThreadActivate(threadRef);
@@ -969,9 +1007,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     );
   const accessibleTitle = isRenaming ? null : <span className="sr-only">{thread.title}</span>;
 
-  const prBadgeShape = supportsMultiplePullRequests
-    ? resolveThreadPullRequestBadge(thread.pullRequests)
-    : null;
+  const prBadgeShape = useSharedThreadPullRequestBadge(
+    thread.environmentId,
+    thread.projectId,
+    supportsMultiplePullRequests ? thread.pullRequests : undefined,
+  );
   const handlePrListClick = () => {
     useRightPanelStore.getState().open(threadRef, "pull-requests");
     if (!props.isRouteThread) onThreadActivate(threadRef);
@@ -981,6 +1021,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       <ThreadPullRequestBadgeControl
         render={<InlineButton />}
         badge={prBadgeShape}
+        environmentId={thread.environmentId}
+        projectId={thread.projectId}
         pullRequests={thread.pullRequests}
         number={pr?.number ?? currentLinkedPr?.number}
         url={pr?.url ?? currentLinkedPr?.url}
@@ -1101,7 +1143,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     </span>
   );
 
-  if (variant === "slim" || props.compact) {
+  if (variant === "slim" || compact) {
     const lineStatus =
       variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
         <span className="inline-flex items-center gap-1 text-xs tabular-nums text-info-foreground">
@@ -1124,21 +1166,21 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     return (
       <li
         data-thread-item={threadKey}
-        data-tray={props.folderTray ?? undefined}
+        data-tray={folderTray ?? undefined}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto]",
-          props.folderTray !== null
+          folderTray !== null
             ? cn(
                 "-mb-px pb-px [contain-intrinsic-size:auto_32px]",
-                props.folderTrayIndented ? "ml-3" : "mx-0.5",
+                props.folderTrayIndented === true ? "ml-3" : "mx-0.5",
                 !sortable?.isDragging && "sidebar-folder-tray",
               )
-            : props.compact
+            : compact
               ? "-mb-px ml-3 border-l border-sidebar-border/50 pb-px pl-1 [contain-intrinsic-size:auto_32px]"
               : "[contain-intrinsic-size:auto_36px]",
-          props.isFolderDropTarget && "rounded-lg bg-brand/20",
+          props.isFolderDropTarget === true && "rounded-lg bg-brand/20",
           sortable?.isDragging && "relative z-20",
         )}
       >
@@ -1153,13 +1195,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 data-sidebar-parent={props.navigationParent}
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
-                data-testid={props.compact ? "sidebar-row-compact" : "sidebar-row-slim"}
+                data-testid={compact ? "sidebar-row-compact" : "sidebar-row-slim"}
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(
                   rowSurfaceClassName,
                   "flex items-center gap-2 px-(--sidebar-row-content-inset)",
-                  props.compact ? "h-8" : "h-9",
-                  props.folderTray !== null && "pl-8",
+                  compact ? "h-8" : "h-9",
+                  folderTray !== null && "pl-8",
                 )}
                 onClick={handleClick}
                 onDoubleClick={handleDoubleClick}
@@ -1169,7 +1211,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             }
           >
             {accessibleTitle}
-            {props.compact ? null : (
+            {compact ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1178,7 +1220,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 )}
               >
                 {props.project ? (
-                  <ProjectFavicon project={props.project} className="size-4" />
+                  <ProjectFavicon
+                    project={props.project}
+                    fallbackProjects={props.projectIconFallbacks ?? []}
+                    className="size-4"
+                  />
                 ) : null}
               </span>
             )}
@@ -1191,7 +1237,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 Regenerating title
               </span>
             ) : null}
-            {props.compact ? prBadge : null}
+            {compact ? prBadge : null}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -1201,7 +1247,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   props.sweepAction !== null && "hidden",
                 )}
               >
-                {props.compact ? (
+                {compact ? (
                   <SidebarProviderStack
                     thread={thread}
                     providerEntryByInstanceId={props.providerEntryByInstanceId}
@@ -1263,7 +1309,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
         metaLineEmpty ? "[contain-intrinsic-size:auto_58px]" : "[contain-intrinsic-size:auto_78px]",
-        props.isFolderDropTarget && "rounded-lg bg-brand/20",
+        props.isFolderDropTarget === true && "rounded-lg bg-brand/20",
         sortable?.isDragging && "relative z-20",
       )}
     >
@@ -1293,7 +1339,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
               {props.project ? (
-                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+                <ProjectFavicon
+                  project={props.project}
+                  fallbackProjects={props.projectIconFallbacks ?? []}
+                  className="size-4 shrink-0"
+                />
               ) : null}
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
@@ -1421,11 +1471,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   isSettled: boolean;
   thread: SidebarThreadSummary;
   project: EnvironmentProject | null;
+  projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
   projectDisplayName: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   isHighlighted: boolean;
+  scrollIntoView?: boolean | undefined;
   isRouteActive: boolean;
   resultId: string;
   searchMatch: EnvironmentThreadSearchMatch | null;
@@ -1434,6 +1486,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   searchMatchQuery?: string;
   onHighlight: () => void;
   onSelect: () => void;
+  onContextMenu?:
+    | ((
+        threadRef: ScopedThreadRef,
+        position: { x: number; y: number },
+        source: ContextMenuSource,
+      ) => void)
+    | undefined;
   onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
 }) {
   const thread =
@@ -1474,7 +1533,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     JSON.stringify([thread.environmentId, gitCwd]),
     gitStatus.data,
   );
-  const checkoutThread = withoutRemovedCheckout(thread, visibleGitStatus);
+  const checkoutThread = withoutRemovedCheckout(thread, visibleGitStatus, props.project);
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
     activeWorktreePath: thread.worktreePath,
@@ -1508,7 +1567,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   });
   return (
     <li
-      ref={props.isHighlighted ? scrollHighlightedResultIntoView : undefined}
+      ref={
+        (props.scrollIntoView ?? props.isHighlighted) ? scrollHighlightedResultIntoView : undefined
+      }
       role="presentation"
       className="list-none"
       {...fileDropHandlers}
@@ -1528,7 +1589,23 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               aria-label={accessibility.label}
               {...dragListeners}
               onMouseMove={props.onHighlight}
+              // Focus stays in the search box, as for Enter. A focused result would lose focus as
+              // the results close, and its recovery scrolls the list away from the opened thread.
+              // dnd-kit ignores a prevented press, so the drag listener runs first.
+              onPointerDown={(event) => {
+                dragListeners?.onPointerDown?.(event);
+                event.preventDefault();
+              }}
               onClick={props.onSelect}
+              onContextMenu={(event) => {
+                if (!props.onContextMenu) return;
+                event.preventDefault();
+                props.onContextMenu(
+                  threadRef,
+                  { x: event.clientX, y: event.clientY },
+                  contextMenuSourceOf(event),
+                );
+              }}
               className={cn(
                 "group/sidebar-row group/v2-row flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) py-1 text-left text-sm outline-none",
                 props.isRouteActive
@@ -1546,6 +1623,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           {props.project ? (
             <ProjectFavicon
               project={props.project}
+              fallbackProjects={props.projectIconFallbacks ?? []}
               className={cn(
                 "size-4 shrink-0 transition-opacity",
                 props.isSettled &&

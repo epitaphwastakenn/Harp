@@ -8,8 +8,8 @@ import { FolderCodeIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import { createElement, lazy, Suspense, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
-import { useAssetUrlState } from "../assets/assetUrls";
-import { projectFaviconUrlAtom } from "../state/assets";
+import { useAssetUrlRefresh, useAssetUrlState } from "../assets/assetUrls";
+import { projectFaviconUrlAtom, refreshProjectFaviconUrl } from "../state/assets";
 import { deriveProjectIdentity } from "../projectIdentity";
 import { projectIconColorClassName } from "../projectIconColors";
 import { ProjectMonogram } from "./ProjectMonogram";
@@ -37,7 +37,11 @@ export type ProjectFaviconProject = Pick<
 export function ProjectFavicon(input: {
   project: ProjectFaviconProject;
   className?: string | undefined;
-  fallbackIcon?: ComponentType<{ className?: string }>;
+  fallbackIcon?: ComponentType<{ className?: string }> | undefined;
+  /** Projects whose icon to show, in order, when this project has none. */
+  fallbackProjects?: ReadonlyArray<ProjectFaviconProject>;
+  /** The monogram shown when none of them has an icon. Defaults to this project's title. */
+  monogramTitle?: string;
 }) {
   const { project } = input;
   if (project.projectIcon?.kind === "monogram") {
@@ -81,14 +85,14 @@ export function ProjectFavicon(input: {
 
 function AutomaticProjectFavicon(input: Parameters<typeof ProjectFavicon>[0]) {
   const { project } = input;
-  const src = useAtomValue(
-    projectFaviconUrlAtom({
-      environmentId: project.environmentId,
-      cwd: project.workspaceRoot,
-      faviconPath: project.faviconPath,
-    }),
-  );
+  const target = {
+    environmentId: project.environmentId,
+    cwd: project.workspaceRoot,
+    faviconPath: project.faviconPath,
+  };
+  const src = useAtomValue(projectFaviconUrlAtom(target));
   const FallbackIcon = input.fallbackIcon ?? FolderCodeIcon;
+  const monogramTitle = input.monogramTitle ?? project.title;
 
   if (project.projectIcon?.kind === "roblox-game") {
     return (
@@ -103,11 +107,23 @@ function AutomaticProjectFavicon(input: Parameters<typeof ProjectFavicon>[0]) {
   }
 
   if (!src || isProjectFaviconFallbackUrl(src)) {
+    const [nextProject, ...laterProjects] = input.fallbackProjects ?? [];
+    if (nextProject) {
+      return (
+        <ProjectFavicon
+          project={nextProject}
+          className={input.className}
+          fallbackIcon={input.fallbackIcon}
+          fallbackProjects={laterProjects}
+          monogramTitle={monogramTitle}
+        />
+      );
+    }
     return (
       <ProjectFaviconFallback
         className={input.className}
         icon={FallbackIcon}
-        projectName={project.title}
+        projectName={monogramTitle}
       />
     );
   }
@@ -124,7 +140,9 @@ function AutomaticProjectFavicon(input: Parameters<typeof ProjectFavicon>[0]) {
       src={src}
       className={input.className}
       fallbackIcon={FallbackIcon}
-      fallbackProjectName={project.title}
+      fallbackProjectName={monogramTitle}
+      // An icon too large to cache inline loads from a signed URL that expires.
+      onRemoteLoadError={() => refreshProjectFaviconUrl(target)}
     />
   );
 }
@@ -142,7 +160,9 @@ function RobloxGameProjectIcon({
   readonly className?: string | undefined;
   readonly fallbackIcon: ComponentType<{ className?: string }>;
 }) {
-  const asset = useAssetUrlState(environmentId, { _tag: "project-icon", universeId });
+  const resource = { _tag: "project-icon" as const, universeId };
+  const asset = useAssetUrlState(environmentId, resource);
+  const refreshAsset = useAssetUrlRefresh(environmentId, resource);
   if (asset._tag !== "Success") {
     return (
       <ProjectFaviconFallback className={className} icon={fallbackIcon} projectName={projectName} />
@@ -155,6 +175,7 @@ function RobloxGameProjectIcon({
       className={className}
       fallbackIcon={fallbackIcon}
       fallbackProjectName={projectName}
+      onRemoteLoadError={() => void refreshAsset().catch(() => undefined)}
     />
   );
 }
@@ -199,18 +220,25 @@ function ProjectFaviconImage({
   className,
   fallbackIcon: FallbackIcon,
   fallbackProjectName,
+  onRemoteLoadError,
 }: {
   readonly src: string;
   readonly className?: string | undefined;
   readonly fallbackIcon: ComponentType<{ className?: string }>;
   readonly fallbackProjectName?: string | undefined;
+  readonly onRemoteLoadError: () => void;
 }) {
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(() =>
     src.startsWith("data:image/") ? src : null,
   );
+  // One refresh per failure: a fresh URL for a file that cannot load would fail again.
+  const [refreshedAfterError, setRefreshedAfterError] = useState(false);
   const isLoading = displayedSrc !== src;
   const handleLoadError = (failedSrc: string) => {
     setDisplayedSrc((currentSrc) => (currentSrc === failedSrc ? null : currentSrc));
+    if (failedSrc.startsWith("data:") || refreshedAfterError) return;
+    setRefreshedAfterError(true);
+    onRemoteLoadError();
   };
 
   return (
@@ -231,12 +259,16 @@ function ProjectFaviconImage({
         />
       ) : null}
       {isLoading ? (
+        // The attribute, not just the class: preflight hides [hidden] with !important, which
+        // unlayered rules such as `.chat-markdown img` cannot override.
         <img
           src={src}
           alt=""
+          hidden
           className="hidden"
           onLoad={() => {
             setDisplayedSrc(src);
+            setRefreshedAfterError(false);
           }}
           onError={() => handleLoadError(src)}
         />

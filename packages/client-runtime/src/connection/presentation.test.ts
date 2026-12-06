@@ -49,6 +49,7 @@ function supervisorState(overrides: Partial<SupervisorConnectionState>): Supervi
     generation: 0,
     lastFailure: null,
     retryAt: null,
+    refusedRouteIds: [],
     ...overrides,
   };
 }
@@ -85,8 +86,6 @@ describe("connection presentation", () => {
     );
     expect(environmentMcpUrl({ entry })).toBe("http://192.168.4.53:3773/mcp");
   });
-
-  // regression: #16909 Copy MCP URL falls back to an alternate route when the relay route has no address
 
   it("distinguishes initial connection, reconnect, and retry errors", () => {
     expect(presentConnectionState(supervisorState({ phase: "connecting", attempt: 1 }))).toEqual({
@@ -128,24 +127,6 @@ describe("connection presentation", () => {
       phase: "reconnecting",
       error: "Disconnected.",
       traceId: "trace-1",
-    });
-  });
-
-  it("preserves an explicitly available environment while offline", () => {
-    expect(
-      presentConnectionState(
-        supervisorState({
-          desired: false,
-          network: "offline",
-          phase: "available",
-          stage: null,
-          attempt: 0,
-        }),
-      ),
-    ).toEqual({
-      phase: "available",
-      error: null,
-      traceId: null,
     });
   });
 });

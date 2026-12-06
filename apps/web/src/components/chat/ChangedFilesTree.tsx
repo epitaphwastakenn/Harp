@@ -20,12 +20,16 @@ import {
   FolderIcon,
   ShieldCheckIcon,
 } from "lucide-react";
-import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
+import { DiffStatLabel } from "./DiffStatLabel";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { observeResize } from "~/lib/observeResize";
+
+function hasNonZeroStat(stat: { additions: number; deletions: number }): boolean {
+  return stat.additions > 0 || stat.deletions > 0;
+}
 
 const EMPTY_DIRECTORY_OVERRIDES: Record<string, boolean> = {};
 const NOOP_REVIEW_TURN_DIFF = (_runId: RunId) => {};

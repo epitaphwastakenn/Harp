@@ -9,6 +9,8 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import type { PullRequestState } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import type { Unresolved } from "~/i18n/messages";
 
 export const PullRequestGlyph = {
   pullRequest: GitPullRequestArrowIcon,
@@ -32,23 +34,23 @@ export interface PullRequestStatePresentation {
 
 export const PULL_REQUEST_STATE_PRESENTATION = {
   open: {
-    label: "Open",
+    label: msg({ context: "pull request state" })`Open`,
     toneClassName: "text-success-foreground",
     Icon: PullRequestGlyph.pullRequest,
   },
   draft: {
-    label: "Draft",
+    label: msg({ context: "pull request state" })`Draft`,
     toneClassName: "text-muted-foreground",
     Icon: PullRequestGlyph.draft,
   },
   closed: {
-    label: "Closed",
+    label: msg({ context: "pull request state" })`Closed`,
     toneClassName: "text-error-foreground",
     Icon: PullRequestGlyph.closed,
   },
   merged: {
-    label: "Merged",
+    label: msg({ context: "pull request state" })`Merged`,
     toneClassName: "text-brand",
     Icon: PullRequestGlyph.merged,
   },
-} as const satisfies Record<PullRequestState | "draft", PullRequestStatePresentation>;
+} as const satisfies Record<PullRequestState | "draft", Unresolved<PullRequestStatePresentation>>;

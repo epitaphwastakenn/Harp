@@ -1,3 +1,4 @@
+import { T, useGT, useMessages, Var } from "gt-react";
 import { FileWarningIcon, GlobeXIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -41,20 +42,26 @@ export function PreviewFileNotShown({
           <EmptyMedia variant="icon">
             <FileWarningIcon />
           </EmptyMedia>
-          <EmptyTitle>This file can&rsquo;t be shown here</EmptyTitle>
+          <EmptyTitle>
+            <T>This file can&rsquo;t be shown here</T>
+          </EmptyTitle>
           <EmptyDescription>
-            <span className="font-medium text-foreground">{fileName}</span> from {host} was
-            downloaded instead.
+            <T>
+              <span className="font-medium text-foreground">
+                <Var>{fileName}</Var>
+              </span>{" "}
+              from <Var>{host}</Var> was downloaded instead.
+            </T>
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <div className="flex w-full items-center justify-end gap-2">
             <Button type="button" variant="outline" size="sm" onClick={onOpen}>
-              Open in browser
+              <T>Open in browser</T>
             </Button>
             {downloadUrl ? (
               <Button type="button" size="sm" render={<a href={downloadUrl} download={fileName} />}>
-                Download
+                <T context="verb">Download</T>
               </Button>
             ) : null}
           </div>
@@ -65,9 +72,11 @@ export function PreviewFileNotShown({
 }
 
 export function PreviewUnreachable({ url, code, description, onReload, move }: Props) {
+  const gt = useGT();
+  const m = useMessages();
   const [showDetails, setShowDetails] = useState(false);
   const host = safeHost(url) ?? url;
-  const friendly = describePreviewError(description);
+  const friendly = describePreviewError(description, m);
   const errorLabel = description.length > 0 ? description : `ERR_${Math.abs(code) || "FAILED"}`;
 
   return (
@@ -77,27 +86,41 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
           <EmptyMedia variant="icon">
             <GlobeXIcon />
           </EmptyMedia>
-          <EmptyTitle className="break-words">Can&rsquo;t reach {host}</EmptyTitle>
+          <EmptyTitle className="break-words">
+            <T>
+              Can&rsquo;t reach <Var>{host}</Var>
+            </T>
+          </EmptyTitle>
           <EmptyDescription>{friendly}.</EmptyDescription>
           <p className="mt-2 text-xs tabular-nums text-muted-foreground">{errorLabel}</p>
         </EmptyHeader>
         <Collapsible open={showDetails} onOpenChange={setShowDetails} className="w-full max-w-sm">
           <CollapsiblePanel>
             <div className="mb-4 rounded-lg border border-border/50 bg-foreground/[0.03] p-3 text-left text-sm">
-              <p className="mb-2 font-medium text-foreground">Try:</p>
+              <p className="mb-2 font-medium text-foreground">
+                <T>Try:</T>
+              </p>
               <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-                <li>Checking your connection</li>
-                <li>Confirming the dev server is running</li>
+                <li>
+                  <T>Checking your connection</T>
+                </li>
+                <li>
+                  <T>Confirming the dev server is running</T>
+                </li>
                 {move ? (
-                  <li>Opening it in the environment&rsquo;s browser, which reaches its network</li>
+                  <li>
+                    <T>Opening it in the environment&rsquo;s browser, which reaches its network</T>
+                  </li>
                 ) : null}
-                <li>Checking the proxy and the firewall</li>
+                <li>
+                  <T>Checking the proxy and the firewall</T>
+                </li>
               </ul>
             </div>
           </CollapsiblePanel>
           <div className="flex items-center justify-end gap-2">
             <CollapsibleTrigger render={<Button type="button" variant="outline" size="sm" />}>
-              {showDetails ? "Hide details" : "Details"}
+              {showDetails ? gt`Hide details` : gt`Details`}
             </CollapsibleTrigger>
             {move ? (
               <Button type="button" variant="outline" size="sm" onClick={move.onMove}>
@@ -105,7 +128,7 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
               </Button>
             ) : null}
             <Button type="button" size="sm" onClick={onReload}>
-              Reload
+              <T>Reload</T>
             </Button>
           </div>
         </Collapsible>

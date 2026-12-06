@@ -53,7 +53,6 @@ import {
 import * as RpcSession from "../rpc/session.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
-import { runDesktopCommitWithReconnectObserver } from "../state/server.ts";
 import { v2ShellSnapshot } from "../state/orchestrationV2TestFixtures.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -335,6 +334,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
           ready: Effect.void,
           probe: Effect.void,
           inboundFrames: Effect.succeed(0),
+          awaitingReply: Effect.succeed(false),
           closed: Deferred.await(closed),
         } satisfies RpcSession.RpcSession),
         () => Ref.update(releasedSessions, (count) => count + 1),
@@ -448,33 +448,6 @@ function awaitConnectionState(
 }
 
 describe("EnvironmentRegistry", () => {
-  it.effect("replays connected state when arming a desktop commit observer", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness([TARGET]);
-
-      yield* Effect.gen(function* () {
-        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-        yield* registry.start;
-        yield* awaitConnectionState(
-          registry,
-          TARGET.environmentId,
-          (state) => state.phase === "connected",
-        );
-
-        const commits = yield* Ref.make(0);
-        const result = yield* runDesktopCommitWithReconnectObserver(
-          registry.stateChanges(TARGET.environmentId),
-          Ref.update(commits, (count) => count + 1).pipe(
-            Effect.andThen(Effect.fail("commit refused")),
-          ),
-        ).pipe(Effect.flip, Effect.timeout("1 second"));
-
-        expect(result).toBe("commit refused");
-        expect(yield* Ref.get(commits)).toBe(1);
-      }).pipe(Effect.provide(harness.layer), Effect.scoped);
-    }),
-  );
-
   it.effect("does not acquire a session after the registry scope has already closed", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness([TARGET]);

@@ -7,6 +7,7 @@ import type { DiffThemeName } from "~/lib/diffRendering";
 import { languageOfInfoString } from "~/composer-code-languages";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 import { subscribeThemeEpoch } from "~/themeEpoch";
+import { subscribeToThemeSyntax } from "~/themePalette";
 import { highlighterLanguageOf } from "./chat/MarkdownCodeBlock.logic";
 
 interface HighlightedBlock {
@@ -57,7 +58,9 @@ export function composerCodeBlockHighlight(options: {
           key: composerCodeBlockHighlightKey,
 
           state: {
-            init: () => DecorationSet.empty,
+            // A swapped-in draft may hold fences already cached, which no tokenization repaints.
+            init: (_config, state) =>
+              buildDecorations(state, cache, options.resolveTheme(), DecorationSet.empty),
             apply(transaction, value, _oldState, newState) {
               const mapped = value.map(transaction.mapping, transaction.doc);
               if (!transaction.docChanged && !transaction.getMeta(composerCodeBlockHighlightKey)) {
@@ -146,6 +149,7 @@ export function composerCodeBlockHighlight(options: {
             // The theme lives on <html>, outside the editor, so nothing would
             // otherwise tell the view a repaint is due.
             const unsubscribeThemeEpoch = subscribeThemeEpoch(() => refresh(false));
+            const unsubscribeSyntax = subscribeToThemeSyntax(() => refresh(false));
 
             return {
               update: () => refresh(true),
@@ -153,6 +157,7 @@ export function composerCodeBlockHighlight(options: {
                 disposed = true;
                 clearTimeout(deferredRefresh);
                 unsubscribeThemeEpoch();
+                unsubscribeSyntax();
               },
             };
           },
@@ -164,7 +169,7 @@ export function composerCodeBlockHighlight(options: {
 
 type Highlighter = Awaited<ReturnType<typeof getSyntaxHighlighterPromise>>;
 
-export function tokenizeBlock(
+function tokenizeBlock(
   highlighter: Highlighter,
   code: string,
   language: string,

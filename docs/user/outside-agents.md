@@ -37,7 +37,8 @@ Then choose what the agent may do:
   the available providers and models. It cannot change anything.
 - **Supervised** through **Full access** also let it start, message and stop
   threads in every project. A thread it starts or steers cannot run with more
-  permissions than the mode you chose.
+  permissions than the mode you chose. Managing [workflow runs](./workflows.md) or using
+  approval-skipping agent modes requires **Full access**.
 
 ## What outside agents can call
 
@@ -58,7 +59,7 @@ Harp.
 ## Claude Code
 
 ```sh
-claude mcp add --transport http t3 https://<environment-address>/mcp
+claude mcp add --transport http t3 http://localhost:3773/mcp
 claude mcp login t3
 ```
 
@@ -100,6 +101,8 @@ its repository; a project id also works. A new thread uses the project's
 default model and permission mode, and runs in the project folder unless you
 pass `--worktree <base-branch>`. `send` never interrupts: a busy thread gets
 the message as its next turn. Pass `-` as the message to read it from stdin.
+You can also pass `--title` or `--generate-title`, `--provider <id> --model <slug>`, and
+`--option id=value` (for example `reasoningEffort=high` for Codex or `effort=high` for Claude).
 
 `--wait` prints the agent's reply. It exits 1 when the run fails or stops, and
 2 when the agent waits for an answer you give in the app. Add `--json` for a

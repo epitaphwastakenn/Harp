@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { ArrowLeft, ArrowRight, MousePointerClick } from "lucide-react";
 import {
@@ -57,6 +58,7 @@ export function PreviewChromeRow({
   trailingActions,
   leadingActions,
 }: Props) {
+  const gt = useGT();
   const [draft, setDraft] = useState(url);
   const [inputFocused, setInputFocused] = useState(false);
 
@@ -71,7 +73,7 @@ export function PreviewChromeRow({
   return (
     <div className="relative">
       <PanelSubheader render={<form onSubmit={submit} />}>
-        <div className="flex items-center gap-0.5" role="group" aria-label="Navigation">
+        <div className="flex items-center gap-0.5" role="group" aria-label={gt`Navigation`}>
           <Tooltip>
             <TooltipTrigger
               render={
@@ -80,14 +82,16 @@ export function PreviewChromeRow({
                   size="icon-xs"
                   onClick={canGoBack ? onBack : NOOP}
                   disabled={!canGoBack}
-                  aria-label="Back"
+                  aria-label={gt({ context: "browser navigation" })`Back`}
                   type="button"
                 />
               }
             >
               <ArrowLeft />
             </TooltipTrigger>
-            <TooltipPopup>Back</TooltipPopup>
+            <TooltipPopup>
+              <T context="browser navigation">Back</T>
+            </TooltipPopup>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger
@@ -97,14 +101,16 @@ export function PreviewChromeRow({
                   size="icon-xs"
                   onClick={canGoForward ? onForward : NOOP}
                   disabled={!canGoForward}
-                  aria-label="Forward"
+                  aria-label={gt({ context: "browser navigation" })`Forward`}
                   type="button"
                 />
               }
             >
               <ArrowRight />
             </TooltipTrigger>
-            <TooltipPopup>Forward</TooltipPopup>
+            <TooltipPopup>
+              <T context="browser navigation">Forward</T>
+            </TooltipPopup>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger
@@ -114,14 +120,18 @@ export function PreviewChromeRow({
                   size="icon-xs"
                   onClick={refreshDisabled ? NOOP : loading ? onStopLoading : onRefresh}
                   disabled={refreshDisabled}
-                  aria-label={loading ? "Stop" : "Refresh"}
+                  aria-label={
+                    loading ? gt({ context: "stop loading the page" })`Stop` : gt`Refresh`
+                  }
                   type="button"
                 />
               }
             >
               <RefreshIcon refreshing={loading} />
             </TooltipTrigger>
-            <TooltipPopup>{loading ? "Stop" : "Refresh"}</TooltipPopup>
+            <TooltipPopup>
+              {loading ? gt({ context: "stop loading the page" })`Stop` : gt`Refresh`}
+            </TooltipPopup>
           </Tooltip>
         </div>
 
@@ -156,8 +166,8 @@ export function PreviewChromeRow({
                       inputRef.current?.blur();
                     }
                   }}
-                  placeholder="Search or enter URL"
-                  aria-label="Search or enter URL"
+                  placeholder={gt`Search or enter URL`}
+                  aria-label={gt`Search or enter URL`}
                   data-workspace-focus-default
                   spellCheck={false}
                   disabled={inputDisabled}
@@ -178,7 +188,7 @@ export function PreviewChromeRow({
                   size="icon-xs"
                   onClick={onPickElement}
                   disabled={pickDisabled}
-                  aria-label={pickActive ? "Cancel annotation" : "Annotate preview"}
+                  aria-label={pickActive ? gt`Cancel annotation` : gt`Annotate preview`}
                   aria-pressed={pickActive ? "true" : "false"}
                   type="button"
                 />
@@ -190,8 +200,8 @@ export function PreviewChromeRow({
               {pickDisabled && pickDisabledReason
                 ? pickDisabledReason
                 : pickActive
-                  ? "Cancel annotation (Esc)"
-                  : "Annotate elements, regions, and drawings"}
+                  ? gt`Cancel annotation (Esc)`
+                  : gt`Annotate elements, regions, and drawings`}
             </TooltipPopup>
           </Tooltip>
         ) : null}

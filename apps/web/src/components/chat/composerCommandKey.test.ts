@@ -1,113 +1,135 @@
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { DraftId } from "../../composerDraftStore";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 
-type HandlerInput = Parameters<typeof composerCommandKeyHandler>[0];
-
-function setup(overrides: Partial<HandlerInput> & { readonly menuOpen?: boolean } = {}) {
-  const { menuOpen = false, ...rest } = overrides;
-  const promptRef = { current: "" };
-  const setComposerDraftPrompt = vi.fn();
-  const onSelectComposerItem = vi.fn();
-  const item = { id: "item" };
-  const input = {
-    keybindings: [],
+function setup(prompt: string, composerRichTextEnabled: boolean) {
+  const applyPromptReplacement = vi.fn(() => true);
+  const submitComposer = vi.fn();
+  const input: Parameters<typeof composerCommandKeyHandler>[0] = {
+    keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+    getShortcutContext: () => ({
+      terminalFocus: false,
+      terminalOpen: false,
+      previewFocus: false,
+      previewOpen: false,
+      isWeb: true,
+      isDesktop: false,
+    }),
     sendShortcut: "enter",
-    routeKind: "server",
+    composerRichTextEnabled,
+    routeKind: "draft",
     phase: "ready",
-    isCompacting: false,
+    canSteer: true,
     followUpBehavior: "queue",
     isSoftwareKeyboardOpen: false,
-    planModeUiEnabled: false,
     isLiteralPendingAnswer: false,
-    pendingUserInputs: [],
-    promptSuggestion: "run the tests",
-    promptHistoryMessages: [],
+    readPromptHistory: () => ({ entries: [], earlier: null }),
+    canRecallPromptHistory: () => false,
+    pendingPromptHistoryRef: { current: null },
     promptHistoryPositionRef: { current: null },
-    composerDraftTarget: { environmentId: "env", threadId: "thread" },
-    promptRef,
-    composerImagesRef: { current: [] },
-    composerFilesRef: { current: [] },
-    composerTerminalContextsRef: { current: [] },
-    composerPreviewAnnotations: [],
-    composerReviewComments: [],
-    composerEditorRef: { current: null },
-    composerMenuOpenRef: { current: menuOpen },
-    composerMenuItemsRef: { current: menuOpen ? [item] : [] },
-    activeComposerMenuItemRef: { current: menuOpen ? item : null },
-    setComposerDraftPrompt,
+    composerDraftTarget: DraftId.make("draft"),
+    promptRef: { current: prompt },
+    composerEditorRef: {
+      current: {
+        focus: vi.fn(),
+        focusAt: vi.fn(),
+        focusAtEnd: vi.fn(),
+        pasteAtCodeBlockEnd: () => false,
+        readSelectionRange: () => ({ start: prompt.length, end: prompt.length }),
+        captureAttachmentInsertion: () => undefined,
+        requestCitationComment: vi.fn(),
+        readSnapshot: () => ({
+          value: prompt,
+          cursor: prompt.length,
+          expandedCursor: prompt.length,
+          contextIds: [],
+        }),
+        isCaretOnVisualEdge: () => false,
+      },
+    },
+    composerMenuItemsRef: { current: [] },
+    activeComposerMenuItemRef: { current: null },
+    setComposerDraftPrompt: vi.fn(),
+    setComposerDraftThreadContexts: vi.fn(),
+    setComposerDraftEnvironmentContexts: vi.fn(),
     setComposerCursor: vi.fn(),
     setComposerTrigger: vi.fn(),
     setComposerHighlightedItemId: vi.fn(),
     dismissComposerTrigger: vi.fn(),
-    toggleInteractionMode: vi.fn(),
     nudgeComposerMenuHighlight: vi.fn(),
-    onSelectComposerItem,
+    onSelectComposerItem: vi.fn(),
     resolveActiveComposerTrigger: () => ({ trigger: null }),
-    readComposerSnapshot: () => ({ value: promptRef.current }),
-    applyPromptReplacement: () => false,
-    submitComposer: vi.fn(),
-    ...rest,
-  } as unknown as HandlerInput;
-  const press = (init: Partial<KeyboardEvent> = {}) =>
-    composerCommandKeyHandler(input)("Tab", {
-      key: "Tab",
-      shiftKey: false,
-      altKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      isComposing: false,
-      ...init,
-    } as KeyboardEvent);
-  return { promptRef, setComposerDraftPrompt, onSelectComposerItem, press };
+    readComposerSnapshot: () => ({ value: prompt }),
+    applyPromptReplacement,
+    submitComposer,
+    promptSuggestion: null,
+    dismissPromptSuggestion: vi.fn(),
+  };
+  return {
+    input,
+    onKey: composerCommandKeyHandler(input),
+    applyPromptReplacement,
+    submitComposer,
+  };
 }
 
-describe("accepting a prompt suggestion with Tab", () => {
-  it("fills the composer with the suggestion", () => {
-    const applyPromptReplacement = vi.fn(() => true);
-    const { press } = setup({ applyPromptReplacement });
+function keyEvent(key: string, shiftKey: boolean) {
+  return { key, shiftKey, ctrlKey: false, metaKey: false, altKey: false } as KeyboardEvent;
+}
 
-    expect(press()).toBe(true);
-    expect(applyPromptReplacement).toHaveBeenCalledWith(0, 0, "run the tests");
-  });
-
-  it("leaves Tab alone when nothing is suggested", () => {
-    const { promptRef, press } = setup({ promptSuggestion: null });
-
-    expect(press()).toBe(false);
-    expect(promptRef.current).toBe("");
-  });
-
-  it.each([{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }])(
-    "ignores Tab with a modifier: %o",
-    (modifier) => {
-      const { promptRef, press } = setup();
-
-      expect(press(modifier)).toBe(false);
-      expect(promptRef.current).toBe("");
+describe.each([false, true])("composer list keys (rich text: %s)", (richText) => {
+  it.each([{ prompt: "1. item", key: "Enter", shift: true }])(
+    "edits lists only in rich text for $key on $prompt",
+    ({ prompt, key, shift }) => {
+      const { onKey, applyPromptReplacement, submitComposer } = setup(prompt, richText);
+      onKey(key, keyEvent(key, shift));
+      expect(applyPromptReplacement).toHaveBeenCalledTimes(richText ? 1 : 0);
+      expect(submitComposer).not.toHaveBeenCalled();
     },
   );
+});
 
-  it("ignores Tab while the user is composing text", () => {
-    const { promptRef, press } = setup();
+describe("composer menu arrows", () => {
+  function setupOpenMenu() {
+    const { input } = setup("/\nSecond paragraph", true);
+    const nudgeComposerMenuHighlight = vi.fn();
+    const onKey = composerCommandKeyHandler({
+      ...input,
+      composerMenuItemsRef: {
+        current: [
+          {
+            id: "model",
+            type: "slash-command",
+            command: "model",
+            label: "/model",
+            description: "",
+          },
+        ],
+      },
+      resolveActiveComposerTrigger: () => ({
+        trigger: { kind: "slash-command", query: "", rangeStart: 0, rangeEnd: 1 },
+      }),
+      nudgeComposerMenuHighlight,
+    });
+    return { onKey, nudgeComposerMenuHighlight };
+  }
 
-    expect(press({ isComposing: true })).toBe(false);
-    expect(promptRef.current).toBe("");
+  it("moves the highlight on a plain arrow", () => {
+    const { onKey, nudgeComposerMenuHighlight } = setupOpenMenu();
+    expect(onKey("ArrowDown", keyEvent("ArrowDown", false))).toBe(true);
+    expect(nudgeComposerMenuHighlight).toHaveBeenCalledWith("ArrowDown");
   });
 
-  it("never replaces what the user has typed", () => {
-    const { promptRef, press } = setup();
-    promptRef.current = "already typing";
-
-    expect(press()).toBe(false);
-    expect(promptRef.current).toBe("already typing");
-  });
-
-  it("leaves Tab to an open mention or command menu", () => {
-    const { promptRef, onSelectComposerItem, press } = setup({ menuOpen: true });
-
-    expect(press()).toBe(true);
-    expect(onSelectComposerItem).toHaveBeenCalledTimes(1);
-    expect(promptRef.current).toBe("");
-  });
+  it.each(["ctrlKey", "altKey", "metaKey"] as const)(
+    "leaves a %s arrow to the editor",
+    (modifier) => {
+      const { onKey, nudgeComposerMenuHighlight } = setupOpenMenu();
+      for (const key of ["ArrowDown", "ArrowUp"]) {
+        expect(onKey(key, { ...keyEvent(key, false), [modifier]: true })).toBe(false);
+      }
+      expect(nudgeComposerMenuHighlight).not.toHaveBeenCalled();
+    },
+  );
 });

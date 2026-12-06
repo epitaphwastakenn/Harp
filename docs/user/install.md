@@ -1,7 +1,7 @@
 # Install Harp
 
-Harp runs coding agents on your computer and lets you control them from its desktop app, or
-from a browser on another device. Set up the machine where the agents will work first.
+Harp runs coding agents on your computer and lets you control them from its desktop app. Set
+up the machine where the agents will work first.
 
 ## Requirements
 
@@ -72,7 +72,8 @@ t3 app
 This opens a new thread for the current directory, adding the project if needed.
 Pass a path, such as `t3 app ../my-project`, to open another directory. It requires
 the desktop app, so a standalone server or an SSH session is not enough. If the
-command cannot reach the app, start or update the desktop app and try again.
+command cannot reach the app, start or update the desktop app and try again. You can also drag
+folders from your file manager onto the desktop sidebar.
 
 ### If Harp crashes on launch
 
@@ -83,26 +84,25 @@ can quote values from the app, so read it over before sharing.
 
 ## Providers
 
-Open **Settings → Providers** in the web or desktop app, select the environment,
+Open **Settings → Providers** in the desktop app, select the environment,
 and enable the provider you want. Installation, login, and configuration belong
-to that environment's machine, even when you connect from another computer.
+to that environment's machine.
 
-| Provider    | Install and authenticate                                                                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | [Connect with ChatGPT](./providers-codex.md#connect-with-chatgpt), or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. |
-| Claude      | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                              |
-| Cursor      | Install [Cursor CLI](https://cursor.com/cli), then run `agent login`.                                                                                     |
-| Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                        |
-| OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                  |
-| Antigravity | Install and sign in with Google from Harp's provider settings.                                                                                            |
-| Pi          | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                        |
-| Muse Code   | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in Settings → Providers.                          |
-| CommandCode | Install [CommandCode](./providers-commandcode.md) with `npm install -g command-code` on the server, then run `commandcode login`.                         |
+| Provider     | Install and authenticate                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex        | [Connect with ChatGPT](./providers-codex.md#connect-with-chatgpt), or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. |
+| Claude       | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                              |
+| Grok Build   | Enable [Grok Build](./providers-grok.md) and sign in from Settings → Providers, or set `CURSOR_API_KEY`.                                                  |
+| OpenCode     | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                  |
+| Antigravity  | Install and sign in with Google from Harp's provider settings.                                                                                            |
+| Pi           | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                        |
+| Muse Code    | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in Settings → Providers.                          |
+| CommandCode  | Install [CommandCode](./providers-commandcode.md) with `npm install -g command-code` on the server, then run `commandcode login`.                         |
+| ACP Registry | Add GitHub Copilot and other agents in **Settings → Providers → Add provider → Show more** ([ACP providers](./providers-acp.md)).                         |
 
 Provider CLIs must be on the server's `PATH`. If Harp cannot find one, set its
 **Binary path** in provider settings, especially when using a version manager.
-Cursor's executable is `cursor-agent`, although its login command is
-`agent login`. Codex connected through ChatGPT and Antigravity can use their
+Codex connected through ChatGPT and Antigravity can use their
 managed runtimes without a `PATH` entry.
 
 Harp warns when a provider version has known compatibility problems with your
@@ -121,7 +121,7 @@ only for a tool your mise config requests as `latest` when the provider's binary
 path is a mise shim or under the tool's `installs/<tool>/latest` link; update a
 pinned version, or a path into one version's directory, through mise yourself.
 Update a CLI installed with Nix through Nix.
-Cursor and Antigravity update with Harp. Homebrew and Chocolatey installs
+Grok Build and Antigravity update with Harp. Homebrew and Chocolatey installs
 compare against the version their package manager offers, which can trail the
 npm release; update Claude installed with Chocolatey through Chocolatey.
 
@@ -137,7 +137,8 @@ their original values.
 For provider-specific setup and accounts, see [Codex](./providers-codex.md),
 [Claude](./providers-claude.md), [OpenCode](./providers-opencode.md),
 [Antigravity](./providers-antigravity.md), [Pi](./providers-pi.md),
-[Muse Code](./providers-muse.md), and [CommandCode](./providers-commandcode.md).
+[Muse Code](./providers-muse.md), [Grok Build](./providers-grok.md), [ACP providers](./providers-acp.md), and
+[CommandCode](./providers-commandcode.md).
 
 ### Provider check timeouts
 
@@ -165,9 +166,8 @@ greater than 2147483647; unset or invalid values keep the defaults.
 | ------------------- | -------------------------------------- |
 | Codex               | `T3CODE_CODEX_PROBE_TIMEOUT_MS`        |
 | Claude              | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Cursor              | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`       |
+| Grok Build          | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`       |
 | Antigravity         | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Grok                | `T3CODE_GROK_PROBE_TIMEOUT_MS`         |
 | Pi                  | `T3CODE_PI_PROBE_TIMEOUT_MS`           |
 | Muse Code           | `T3CODE_MUSE_PROBE_TIMEOUT_MS`         |
 | OpenCode            | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`     |

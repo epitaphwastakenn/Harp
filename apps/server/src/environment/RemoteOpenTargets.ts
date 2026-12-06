@@ -7,6 +7,8 @@ export class RemoteOpenTargets extends Context.Service<
   RemoteOpenTargets,
   {
     readonly resolveTargets: () => Effect.Effect<ReadonlyArray<RemoteOpenTarget>>;
+    /** Waits for an expired value's refresh instead of answering stale. */
+    readonly resolveSettledTargets: () => Effect.Effect<ReadonlyArray<RemoteOpenTarget>>;
   }
 >()("t3/environment/RemoteOpenTargets") {}
 
@@ -16,5 +18,8 @@ export const layer = Layer.succeed(
   RemoteOpenTargets,
   RemoteOpenTargets.of({
     resolveTargets: Effect.fn("RemoteOpenTargets.resolveTargets")(() => Effect.succeed(none)),
+    resolveSettledTargets: Effect.fn("RemoteOpenTargets.resolveSettledTargets")(() =>
+      Effect.succeed(none),
+    ),
   }),
 );

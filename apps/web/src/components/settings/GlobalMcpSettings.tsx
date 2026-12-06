@@ -407,9 +407,10 @@ export function GlobalMcpSettings() {
   const [reconnectingId, setReconnectingId] = useState<string | null>(null);
   const statuses = statusUpdates.data?.statuses ?? statusesQuery.data ?? [];
   const statusById = new Map(statuses.map((status) => [status.id, status] as const));
-  const servers = settings.mcpServers ?? {};
+  const servers = settings.globalMcpServers ?? {};
 
-  const commit = (next: Record<string, GlobalMcpServer>) => updateSettings({ mcpServers: next });
+  const commit = (next: Record<string, GlobalMcpServer>) =>
+    updateSettings({ globalMcpServers: next });
   const updateServer = (previousId: string, next: GlobalMcpServer) => {
     const nextServers = { ...servers };
     if (previousId !== next.id) delete nextServers[previousId];

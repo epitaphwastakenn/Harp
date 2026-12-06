@@ -1,3 +1,4 @@
+import { msg, T, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -23,13 +24,16 @@ type ConfirmationCopy = {
   readonly description: string | null;
 };
 
+// LocalApi.confirm takes one string; translated questions may end in a full-width mark.
+const QUESTION_MARK = /[?？]/;
+
 function resolveConfirmDialogCopy(message: string, title: string | undefined): ConfirmationCopy {
   const normalizedMessage = message.trim();
   if (title) {
     return { title, description: normalizedMessage || null };
   }
   const lines = normalizedMessage.split("\n");
-  const questionLineIndex = lines.findIndex((line) => line.trim().endsWith("?"));
+  const questionLineIndex = lines.findIndex((line) => QUESTION_MARK.test(line.trim().slice(-1)));
 
   if (questionLineIndex >= 0) {
     const title = lines[questionLineIndex]!.trim();
@@ -40,7 +44,7 @@ function resolveConfirmDialogCopy(message: string, title: string | undefined): C
     return { title, description: description || null };
   }
 
-  const questionMarkIndex = normalizedMessage.indexOf("?");
+  const questionMarkIndex = normalizedMessage.search(QUESTION_MARK);
   if (questionMarkIndex >= 0) {
     return {
       title: normalizedMessage.slice(0, questionMarkIndex + 1).trim(),
@@ -52,6 +56,7 @@ function resolveConfirmDialogCopy(message: string, title: string | undefined): C
 }
 
 export function ConfirmDialogHost() {
+  const m = useMessages();
   const state = useSyncExternalStore(
     subscribeConfirmDialogHost,
     readConfirmDialogState,
@@ -67,8 +72,8 @@ export function ConfirmDialogHost() {
     state.status !== "idle" && state.confirmLabel
       ? state.confirmLabel
       : confirmVariant === "destructive"
-        ? "Delete"
-        : "Continue";
+        ? m(msg("Delete"))
+        : m(msg("Continue"));
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
   const onCancel = () => respondToConfirmDialog(false);
   const onConfirm = () => respondToConfirmDialog(true);
@@ -93,7 +98,9 @@ export function ConfirmDialogHost() {
           ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
           {focusConfirm && confirmVariant === "default" ? (
             <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
           ) : (

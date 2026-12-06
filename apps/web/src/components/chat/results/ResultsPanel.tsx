@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { checkpointFileTotals } from "@t3tools/client-runtime/state/thread-checkpoints";
+import { turnChanges } from "@t3tools/client-runtime/state/thread-repositories";
 import type { EnvironmentId, RunId, ScopedThreadRef } from "@t3tools/contracts";
 import { ChevronLeftIcon, ChevronRightIcon, ImagesIcon } from "lucide-react";
 import { useState } from "react";
@@ -316,7 +316,7 @@ function TurnChanges({
       <ChangedFilesCard
         runId={runId}
         files={summary.files}
-        totals={checkpointFileTotals(summary)}
+        totals={turnChanges(summary).totals}
         allDirectoriesExpanded={expanded}
         resolvedTheme={resolvedTheme}
         onToggleAllDirectories={() => setExpanded((value) => !value)}

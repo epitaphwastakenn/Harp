@@ -4,7 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "~/components/ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ActivityShimmerOverlay } from "./TimelineRowParts";
 
 export function TimelineSystemDivider(props: {
@@ -64,22 +64,20 @@ export function TimelineSystemDivider(props: {
     >
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
       {props.onAction ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="glass"
-                size="xs"
-                aria-label={props.actionLabel}
-                onClick={props.onAction}
-                className="min-w-0"
-              />
-            }
-          >
-            {content}
-          </TooltipTrigger>
-          <TooltipPopup side="top">{props.actionLabel}</TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="glass"
+              size="xs"
+              aria-label={props.actionLabel}
+              onClick={props.onAction}
+              className="min-w-0"
+            />
+          }
+          label={props.actionLabel}
+        >
+          {content}
+        </SharedTooltipTrigger>
       ) : props.active ? (
         <span ref={observeVisibleAnimation} className="relative min-w-0 overflow-hidden">
           {content}

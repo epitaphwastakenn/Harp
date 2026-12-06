@@ -11,15 +11,13 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
-import { useT3ProjectFileScripts } from "../../hooks/useT3ProjectFileScripts";
+import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
-import BaseGitActionsControl from "../GitActionsControl";
-import ProjectScriptsControl, {
-  type NewProjectScriptInput,
-  type ProjectScriptActionResult,
-} from "../ProjectScriptsControl";
-import { memo, type ComponentProps } from "react";
+import GitActionsControl from "../GitActionsControl";
+import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
+import { useGT } from "gt-react";
+import { type ComponentProps } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -29,8 +27,11 @@ import { type ThreadSessionInfo, ThreadSessionPanel } from "./ThreadSessionPanel
 import { ThreadStudioPanel } from "./ThreadStudioPanel";
 import { useProject, useServerConfigs } from "../../state/entities";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
-
-const GitActionsControl = memo(BaseGitActionsControl);
+import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadRepositorySections } from "./ThreadRepositorySections";
+import type { TaskListPlan } from "../../session-logic";
+import { filesystemEnvironment } from "../../state/filesystem";
+import { useEnvironmentQuery } from "../../state/query";
 
 export interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -54,6 +55,8 @@ export interface ThreadDetailsPanelProps extends Pick<
   gitCwd: string | null;
   workspaceMutationId: string | null;
   isGitRepo: boolean;
+  /** False when no worktree can come from this folder, so it offers no workspace modes. */
+  offersWorkspaceModes: boolean;
   envLocked: boolean;
   availableEnvironments: readonly EnvironmentOption[];
   autoEnvironmentLabel?: string | undefined;
@@ -69,22 +72,35 @@ export interface ThreadDetailsPanelProps extends Pick<
   onComposerFocusRequest: () => void;
   onOpenChanges?: () => void;
   onRunProjectScript: (script: ProjectScript) => void;
-  onAddProjectScript: (input: NewProjectScriptInput) => Promise<ProjectScriptActionResult>;
-  onUpdateProjectScript: (
-    scriptId: string,
-    input: NewProjectScriptInput,
-  ) => Promise<ProjectScriptActionResult>;
+  onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
+  onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   session: ThreadSessionInfo;
+  taskList: TaskListPlan | null;
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
-  const fileScripts = useT3ProjectFileScripts(
+  const gt = useGT();
+  const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
+  const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
+  // A worktree thread reaches tracked repositories only through its own task folder.
+  const taskFolderQuery = useEnvironmentQuery(
+    // Asked whatever the project tracks now: a thread keeps its task folder when that changes.
+    props.isServerThread && props.worktreePath !== null
+      ? filesystemEnvironment.taskFolder({
+          environmentId: props.environmentId,
+          input: { worktreePath: props.worktreePath },
+        })
+      : null,
+  );
+  const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
+  // A task folder's plain project directory can sit inside someone else's repository.
+  const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
   const serverConfig = useServerConfigs().get(props.environmentId);
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
@@ -94,7 +110,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     project !== null &&
     !isScratchProject(project, serverConfig.scratchWorkspaceRoot);
   const branchToolbarProps = {
-    showGitControls: props.isGitRepo,
+    showGitControls: folderIsRepo,
     environmentId: props.environmentId,
     threadId: props.threadId,
     projectId: props.projectId,
@@ -126,7 +142,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       handle={props.handle}
       contentKey={[
         props.gitCwd ? "git" : "nogit",
-        props.isGitRepo ? "repo" : "norepo",
+        folderIsRepo ? "repo" : "norepo",
+        props.taskList ? "tasks" : "notasks",
         props.draftId ? "draft" : "thread",
         props.session.receivesMcpServers ? "mcp" : "nomcp",
       ].join(":")}
@@ -135,7 +152,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         <>
           <ThreadDetailsSection
             headingId="thread-details-workspace-heading"
-            title="Workspace"
+            title={gt`Workspace`}
             separated={false}
             showHeading={false}
           >
@@ -151,6 +168,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   autoEnvironmentLabel={props.autoEnvironmentLabel}
                   onAutoEnvironment={props.onAutoEnvironment}
                   {...branchToolbarProps}
+                  showGitControls={props.offersWorkspaceModes}
                 />
               ) : null}
 
@@ -170,7 +188,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   environmentId={props.environmentId}
                   displayMode="panel"
                   scripts={props.activeProjectScripts}
-                  fileScripts={fileScripts}
+                  fileScripts={t3File.scripts}
+                  onActionsMenuOpen={t3File.refresh}
                   preferredScriptId={props.preferredScriptId}
                   onRunScript={props.onRunProjectScript}
                   onAddScript={props.onAddProjectScript}
@@ -183,12 +202,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
 
           <ThreadDetailsSection
             headingId="thread-details-version-control-heading"
-            title="Version control"
+            title={gt`Version control`}
             showHeading={false}
             separated={density === "full"}
           >
             <div className="flex flex-col">
-              {offersGit && props.isGitRepo ? (
+              {offersGit && folderIsRepo ? (
                 <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
               ) : (
                 <ThreadDetailsThreadPrRows
@@ -197,10 +216,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   composerTarget={props.composerDraftTarget}
                 />
               )}
-              {offersGit && props.gitCwd && props.activeProjectName ? (
+              {offersGit &&
+              props.gitCwd &&
+              props.activeProjectName &&
+              (folderIsRepo || (!tracksFolders && taskFolder === null)) ? (
                 <GitActionsControl
                   compact={density !== "full"}
                   gitCwd={props.gitCwd}
+                  name={props.activeProjectName}
                   workspaceMutationId={props.workspaceMutationId}
                   activeThreadRef={activeThreadRef}
                   {...(props.draftId ? { draftId: props.draftId } : {})}
@@ -209,6 +232,21 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               ) : null}
             </div>
           </ThreadDetailsSection>
+
+          {offersGit && density !== "essential" ? (
+            <ThreadRepositorySections
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              projectId={props.projectId}
+              isServerThread={props.isServerThread}
+              threadCwd={props.gitCwd}
+              taskFolder={taskFolder}
+              reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
+              onTaskFolderChange={taskFolderQuery.refresh}
+              explainsEmpty={!folderIsRepo}
+              showActions
+            />
+          ) : null}
 
           {density !== "essential" && !props.draftId && props.session.receivesMcpServers ? (
             <ThreadStudioPanel environmentId={props.environmentId} threadId={props.threadId} />
@@ -222,6 +260,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               showMcpServers={!props.draftId}
               compact={density !== "full"}
             />
+          ) : null}
+
+          {props.taskList ? (
+            <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
           ) : null}
 
           {density === "full" && !props.draftId ? (

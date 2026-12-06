@@ -10,6 +10,13 @@ rebases, the files Git brought in are left out. A file stays in the list when th
 committed it, or fixed a conflict in it. Use the branch comparison to review everything that changed
 against your base branch. Restore still returns the complete saved workspace.
 
+- **Commits view**: Switch the Diff pane source picker to **Commits** to inspect the latest 100
+  local commits one by one.
+- **Commit links**: Links to local commits open in the Diff pane (follows **Open pull requests in
+  Harp**; `Cmd/Ctrl+Click` opens in the browser).
+- **Multi-repo projects**: Use the repository picker in the Diff pane and expand per-repo rows in
+  thread details. See [Projects with several repositories](./multi-repo-projects.md).
+
 ## Connect an account
 
 Install Git and configure authentication on the machine running your Harp server. For a remote
@@ -84,6 +91,9 @@ instructions to commits and pull requests.
 Open **Pull requests** to review changes and comments, request reviewers, check out a branch,
 or merge. You can edit review titles and descriptions and your own comments where the host allows it.
 Where you can edit a description, you can also tick its checkboxes from the Summary tab.
+Draft line comments stay local until submitted. If new commits are pushed while you review, choose
+**Load new commits** before merging or submitting. Save filter and sort setups under
+**Views → Save current view** (stored per device).
 
 A link to part of a pull request opens that part: a comment or review is marked in the activity, a
 changed-line link opens the file at those lines, a checks link opens the checks, and a commit link
@@ -175,7 +185,11 @@ A thread can hold several pull requests, including reviews from another reposito
 Use **Link pull request** in the command palette or **Linked pull requests** panel, or right-click a
 pull request link in the conversation. Creating a pull request from Git actions links it automatically,
 and so does an agent creating one with `gh pr create`. Agents can link other
-pull requests with the `link_pull_request` tool.
+pull requests with the `link_pull_request` tool. For a custom review URL, give the agent the full
+URL, repository path, and numeric review ID.
+
+Agents can read, open, update, comment on, and merge pull requests in the thread's repository using
+your configured sign-in. They refuse to merge when the head moved since they last read it.
 
 Use **Link this PR** in a branch-detected badge's tooltip to keep it with the thread. From a review
 on the Pull requests page, **Link to thread** lets you search for an active thread. The review header

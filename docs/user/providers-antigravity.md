@@ -63,8 +63,9 @@ Leave the field blank to use the managed runtime, or a compatible executable on
 
 ## Update the managed runtime
 
-In web or desktop provider settings, choose **Update Antigravity** when an update
-is available. Harp checks Google's CLI release channel while provider update checks
+An outdated managed runtime updates with your other providers from the sidebar **Update** button
+(see [Updating](./updating.md)), or choose **Update Antigravity** in provider settings when an
+update is available. Harp requires Antigravity 1.5.1 or newer; 1.5.22 or newer is recommended. Harp checks Google's CLI release channel while provider update checks
 are enabled. Installing or reinstalling also checks that channel. Updates keep
 your profile and existing runtime available if the new release fails validation.
 
@@ -91,11 +92,11 @@ Questions with fixed choices still need one of the offered answers, even in
 **Full access**.
 
 Harp keeps conversation history and file diffs, but Antigravity cannot rewind
-its conversation. Reverting a thread or editing and resubmitting an earlier turn
-is unavailable. Continue with a follow-up message or start a new thread.
+its own conversation. **Edit from here** starts a fresh Antigravity session with the kept
+conversation history.
 
-Manual context compaction is unavailable through Antigravity's ACP runtime, even
-though its CLI has `/compact`. Send `/clear` when you need a fresh context.
+Send `/compact` to summarize the conversation when your runtime supports it, or `/clear` when you
+need a fresh context.
 
 ### Skills and attachments
 
@@ -105,12 +106,17 @@ wins in this order: `.gemini/skills`, `.agents/skills`, `.agent/skills`. See
 [commands and skills](./composer.md#commands-and-skills) for invoking them.
 
 Skills for every project go in `~/.gemini/config/skills` or
-`~/.gemini/antigravity-cli/skills`. Antigravity does not read `~/.agents/skills`,
-so a skill there only appears when the project itself is your home directory.
+`~/.gemini/antigravity-cli/skills`. To include `~/.agents/skills`, list it in
+`~/.gemini/config/skills.json` or `.agents/skills.json`.
 
-Antigravity receives images directly. Every other attachment, including PDFs,
-text, audio, archives, and videos, is passed as a saved file path for the agent
-to inspect with its tools. A video path does not enable native video input.
+Servers in `~/.gemini/config/mcp_config.json` are available in Antigravity threads. A new session
+waits up to 5 seconds for them to start before the first turn, so a broken server delays it. While
+that file lists servers, Antigravity does not write titles or commit messages, so Harp uses another
+provider for them when one is ready.
+
+Images and audio go directly to the model; PDFs and text files load as documents. Videos and other
+files are passed as a saved file path for the agent to inspect with its tools (supported videos go
+natively to Gemini models).
 
 ### Subagents
 

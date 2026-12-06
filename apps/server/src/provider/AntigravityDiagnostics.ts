@@ -54,10 +54,8 @@ const VPN_INTERFACE =
 
 export interface AntigravityInstallationInfo {
   readonly executablePath: string;
-  readonly harnessPath: string | null;
   readonly version: string | null;
   readonly managedVersionDirectory: string | null;
-  readonly unpackedDirectory?: string;
 }
 
 export interface AntigravityDiagnosticsInput {
@@ -270,7 +268,6 @@ const agentTest = Effect.fn("AntigravityDiagnostics.agentTest")(function* (
     baseEnv: input.processEnvironment,
     platform: input.platform,
     userHome: path.join(root, "home"),
-    tempDirectory: path.join(root, "t"),
   });
   mark("launching the agent");
   const result = yield* Effect.gen(function* () {
@@ -284,7 +281,6 @@ const agentTest = Effect.fn("AntigravityDiagnostics.agentTest")(function* (
         profile,
         cwd: root,
         baseEnv: input.agentEnvironment,
-        runtimeTempDirectory: path.join(root, "t"),
       }),
       onStderrText: (text) => {
         if (!sawOutput) {
@@ -312,11 +308,6 @@ const agentTest = Effect.fn("AntigravityDiagnostics.agentTest")(function* (
     );
   }).pipe(Effect.scoped);
   mark("stopped the agent");
-  const selfUnpacked = yield* fs.readDirectory(path.join(root, "t")).pipe(
-    Effect.map((entries) => entries.some((entry) => entry.startsWith("_MEI"))),
-    Effect.orElseSucceed(() => false),
-  );
-  if (selfUnpacked) mark("(the agent unpacked itself into the temp folder)");
   const reachedGoogle = /invalid_client|RefreshError|OAuth client was not found/i.test(output);
   const lines = [...timeline];
   if (Exit.isSuccess(result)) {
@@ -370,23 +361,12 @@ export const runAntigravityDiagnostics = Effect.fn("runAntigravityDiagnostics")(
         installation.managedVersionDirectory ?? installation.executablePath,
       )}`,
     );
+    const summary = yield* Effect.promise(() => fileSummary(installation.executablePath));
     report.push(
-      installation.unpackedDirectory === undefined
-        ? "  launch: unpacks itself into the temp folder on every start"
-        : `  launch: unpacked once at ${redact(installation.unpackedDirectory)}`,
+      "error" in summary
+        ? `  agent: MISSING or unreadable (${redact(summary.error)})`
+        : `  agent: ${summary.bytes} bytes, SHA-256 ${summary.sha256}`,
     );
-    for (const [label, file] of [
-      ["agent", installation.executablePath],
-      ["harness", installation.harnessPath],
-    ] as const) {
-      if (file === null) continue;
-      const summary = yield* Effect.promise(() => fileSummary(file));
-      report.push(
-        "error" in summary
-          ? `  ${label}: MISSING or unreadable (${redact(summary.error)})`
-          : `  ${label}: ${summary.bytes} bytes, SHA-256 ${summary.sha256}`,
-      );
-    }
   }
 
   report.push("", "== Antigravity profile ==");

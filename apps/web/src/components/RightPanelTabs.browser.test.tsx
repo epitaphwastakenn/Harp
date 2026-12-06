@@ -1,11 +1,13 @@
 import "~/index.css";
 
 import { EnvironmentId } from "@t3tools/contracts";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import type { RightPanelSurface } from "~/rightPanelStore";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
 import { subscribePreviewAction } from "./preview/previewActionBus";
 
@@ -41,6 +43,7 @@ function panel(activeSurface: RightPanelSurface) {
     terminalLabelsById: new Map(),
     onActivate: noop,
     onCloseSurface: noop,
+    onCloseSelectedSurfaces: noop,
     onCloseOtherSurfaces: noop,
     onCloseSurfacesToRight: noop,
     onCloseAllSurfaces: noop,
@@ -94,17 +97,6 @@ function releaseThumbButton(
 const STAYS_PUT = { focusMoved: false, routerMoved: false };
 
 describe("right panel thumb buttons", () => {
-  it("keep the app router still over a surface that is not a browser", async () => {
-    await using screen = await render(panel(DIFF_SURFACE));
-    const tabStrip = screen.container.querySelector("[data-right-panel-tabbar]")!;
-    const content = screen.getByTestId("surface-content").element();
-
-    expect(releaseThumbButton(tabStrip, 3)).toEqual(STAYS_PUT);
-    expect(releaseThumbButton(tabStrip, 4)).toEqual(STAYS_PUT);
-    expect(releaseThumbButton(content, 3)).toEqual(STAYS_PUT);
-    expect(releaseThumbButton(content, 4)).toEqual(STAYS_PUT);
-  });
-
   it("go back and forward in the active browser tab instead of the app router", async () => {
     const actions: string[] = [];
     using _subscription = { [Symbol.dispose]: subscribePreviewAction((a) => actions.push(a)) };
@@ -121,5 +113,56 @@ describe("right panel thumb buttons", () => {
     // The page canvas already went back in the tab; the panel must not go back a second time.
     releaseThumbButton(screen.getByTestId("page-canvas").element(), 3);
     expect(actions).toEqual(["back", "forward", "back"]);
+  });
+});
+
+async function pressModT() {
+  const event = new KeyboardEvent("keydown", {
+    key: "t",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(() => {
+    document.body.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+}
+
+describe("add surface launcher", () => {
+  it("keeps menu focus and surface shortcuts working when Mod+T is pressed again while the Add menu is open", async () => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const onAddFiles = vi.fn();
+    await using _screen = await render(
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        open
+        surfaces={[]}
+        activeSurfaceId={null}
+        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+        onAddFiles={onAddFiles}
+      >
+        {null}
+      </RightPanelTabs>,
+    );
+
+    expect(await pressModT()).toBe(true);
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    await vi.waitFor(() => {
+      expect(menu.element().contains(document.activeElement)).toBe(true);
+    });
+
+    expect(await pressModT()).toBe(true);
+    await expect.element(menu).toBeVisible();
+    await vi.waitFor(() => {
+      expect(menu.element().contains(document.activeElement)).toBe(true);
+    });
+
+    await userEvent.keyboard("f");
+    await vi.waitFor(() => {
+      expect(onAddFiles).toHaveBeenCalledTimes(1);
+    });
+    await expect.element(menu).not.toBeInTheDocument();
   });
 });

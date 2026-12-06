@@ -2,7 +2,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { useState } from "react";
 
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { namedClipboardTarget, writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -94,7 +94,11 @@ export function ProviderDiagnosticsButton({
             >
               Save
             </Button>
-            <Button onClick={() => void writeTextToClipboard(report ?? "", "Diagnostics report")}>
+            <Button
+              onClick={() =>
+                void writeTextToClipboard(report ?? "", namedClipboardTarget("Diagnostics report"))
+              }
+            >
               Copy
             </Button>
           </DialogFooter>

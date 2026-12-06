@@ -1,6 +1,8 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
+import { mFallback } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import {
   BearerConnectionProfile,
@@ -11,7 +13,7 @@ import { BearerConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
-  connectionRouteLabel,
+  connectionRouteLabelText,
   insertRoute,
   isNearbyAddress,
   mergeLearnedRoutes,
@@ -59,13 +61,24 @@ const entryOf = (route: ConnectionRoute): ConnectionCatalogEntry => ({
 describe("connection routes", () => {
   it("classifies and labels direct routes by network", () => {
     expect(connectionRouteKind(LAN)).toBe("lan");
-    expect(connectionRouteLabel(LAN)).toBe("LAN");
-    expect(connectionRouteLabel(direct("mesh", "http://100.96.0.1:3773/"))).toBe("VPN");
+    expect(connectionRouteLabelText(LAN)).toBe("LAN");
+    expect(connectionRouteLabelText(direct("mesh", "http://100.96.0.1:3773/"))).toBe("VPN");
     expect(connectionRouteKind(TAILNET)).toBe("tailnet");
     expect(connectionRouteKind(PUBLIC)).toBe("public");
     expect(connectionRouteKind(direct("lo", "http://127.0.0.1:3773/"))).toBe("loopback");
     expect(connectionRouteKind(direct("ts6", "http://[fd7a:115c:a1e0::1]:3773/"))).toBe("tailnet");
-    expect(connectionRouteLabel(TAILNET)).toBe("Tailscale");
+    expect(connectionRouteLabelText(TAILNET)).toBe("Tailscale HTTPS");
+  });
+
+  it("translates the Tailscale HTTPS label", () => {
+    const resolve: M = (encodedMsg, options) => {
+      const english = mFallback(encodedMsg, options);
+      return `[${english}]` as typeof english;
+    };
+    expect(connectionRouteLabelText(TAILNET, resolve)).toBe("[Tailscale HTTPS]");
+    expect(
+      connectionRouteLabelText(direct("ts", "http://desk.tail1234.ts.net:3773/"), resolve),
+    ).toBe("Tailscale");
   });
 
   it("knows which addresses reach the same machine on every network", () => {

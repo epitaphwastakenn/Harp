@@ -9,10 +9,18 @@ import { renderClosingPositioner } from "./closing-positioner";
 import { Input, type InputProps } from "./input";
 import { Kbd } from "./kbd";
 import { Spinner } from "./spinner";
+import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
 
 const MenuRadioBuiltInIndicatorContext = createContext(false);
 
-const Menu = MenuPrimitive.Root;
+function Menu<Payload>(props: MenuPrimitive.Root.Props<Payload>) {
+  const actionsRef = usePopupActionsRef(props.actionsRef);
+  return (
+    <PopupActionsProvider value={actionsRef}>
+      <MenuPrimitive.Root {...props} actionsRef={actionsRef} />
+    </PopupActionsProvider>
+  );
+}
 
 function MenuTrigger({ className, children, ...props }: MenuPrimitive.Trigger.Props) {
   return (
@@ -46,12 +54,14 @@ function MenuPopup({
 }) {
   return (
     <MenuPrimitive.Portal keepMounted={keepMounted}>
+      {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}
+      {keepMounted ? null : <OpenPopupRegistration />}
       <MenuPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
-        className="z-[130]"
+        className="z-[130] data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
         data-slot="menu-positioner"
         render={renderClosingPositioner}
         side={side}
@@ -86,7 +96,7 @@ function MenuSearchInput({
   ...props
 }: Omit<InputProps, "className" | "size" | "unstyled" | "nativeInput"> & { busy?: boolean }) {
   return (
-    <div className="min-w-0 shrink-0 px-2 pt-1.5 pb-1">
+    <label className="block min-w-0 shrink-0 cursor-text px-2 pt-1.5 pb-1">
       <div className="relative -translate-y-px border-b border-border/50 pb-1.5 transition-colors focus-within:border-ring">
         {busy ? (
           <Spinner
@@ -108,12 +118,19 @@ function MenuSearchInput({
           unstyled
           onKeyDown={(event) => {
             // Menu typeahead would otherwise take the letters; arrows still reach the items.
-            if (event.key !== "ArrowDown" && event.key !== "Escape") event.stopPropagation();
+            const { key, shiftKey, ctrlKey, altKey, metaKey } = event;
+            const emptyHorizontal =
+              (key === "ArrowLeft" || key === "ArrowRight") &&
+              !(shiftKey || ctrlKey || altKey || metaKey) &&
+              event.currentTarget.value === "";
+            if (!emptyHorizontal && key !== "ArrowDown" && key !== "ArrowUp" && key !== "Escape") {
+              event.stopPropagation();
+            }
             onKeyDown?.(event);
           }}
         />
       </div>
-    </div>
+    </label>
   );
 }
 
@@ -172,10 +189,14 @@ function MenuCheckboxItem({
   children,
   checked,
   variant = "default",
+  indicatorPlacement = "start",
   ...props
 }: MenuPrimitive.CheckboxItem.Props & {
   variant?: "default" | "icon" | "switch" | "trailing";
+  indicatorPlacement?: "start" | "end";
 }) {
+  const trailingIndicator =
+    variant === "trailing" || (variant !== "switch" && indicatorPlacement === "end");
   return (
     <MenuPrimitive.CheckboxItem
       checked={checked}
@@ -183,10 +204,10 @@ function MenuCheckboxItem({
         "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-sm py-1 ps-2 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-row-hover data-disabled:opacity-50 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         variant === "switch"
           ? "grid-cols-[1fr_auto] gap-4 pe-1.5"
-          : variant === "trailing"
+          : trailingIndicator
             ? "grid-cols-[minmax(0,1fr)_1rem] gap-3 pe-2"
             : "grid-cols-[1rem_minmax(0,1fr)] pe-4",
-        variant === "icon" && "grid-cols-[0.625rem_minmax(0,1fr)]",
+        variant === "icon" && !trailingIndicator && "grid-cols-[0.625rem_minmax(0,1fr)]",
         className,
       )}
       data-slot="menu-checkbox-item"
@@ -212,11 +233,16 @@ function MenuCheckboxItem({
       ) : (
         <>
           <MenuPrimitive.CheckboxItemIndicator
-            className={cn("col-start-1", variant === "icon" && "-mx-0.5")}
+            className={cn(
+              trailingIndicator ? "col-start-2 flex items-center justify-center" : "col-start-1",
+              variant === "icon" && !trailingIndicator && "-mx-0.5",
+            )}
           >
             <CheckIcon className={variant === "icon" ? "size-3.5" : undefined} />
           </MenuPrimitive.CheckboxItemIndicator>
-          <span className="col-start-2">{children}</span>
+          <span className={trailingIndicator ? "col-start-1 row-start-1" : "col-start-2"}>
+            {children}
+          </span>
         </>
       )}
     </MenuPrimitive.CheckboxItem>

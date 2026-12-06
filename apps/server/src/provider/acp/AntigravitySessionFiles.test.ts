@@ -1,133 +1,164 @@
+// @effect-diagnostics nodeBuiltinImport:off -- fixtures write a native session database.
 import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import { expect } from "vite-plus/test";
 
 import {
+  removeAntigravitySessionFiles,
   retireAntigravityRuntimeTempDirs,
-  settleOrphanedAntigravityCommands,
 } from "./AntigravitySessionFiles.ts";
 
-const SESSION_ID = "51e9e582-01b8-4e34-915a-46e5e50344c2";
-const RUN_COMMAND = 21;
-const PLANNER_RESPONSE = 15;
-const RUNNING = 2;
-const DONE = 3;
-const ERROR = 7;
+const SESSION_ID = "047c62f6-607b-44db-bfbe-f83b67e9e8b1";
 
-const varint = (input: number) => {
-  const bytes: Array<number> = [];
-  let value = input;
-  while (value > 0x7f) {
+const varint = (value: number): number[] => {
+  const bytes: number[] = [];
+  while (value >= 0x80) {
     bytes.push((value & 0x7f) | 0x80);
-    value = Math.floor(value / 128);
+    value = Math.floor(value / 0x80);
   }
-  bytes.push(value);
-  return bytes;
+  return [...bytes, value];
 };
-const varintField = (field: number, value: number) => [...varint(field * 8), ...varint(value)];
-const bytesField = (field: number, bytes: ReadonlyArray<number>) => [
-  ...varint(field * 8 + 2),
-  ...varint(bytes.length),
-  ...bytes,
-];
-const text = (value: string) => [...new TextEncoder().encode(value)];
+const protoField = (number: number, value: string | Uint8Array) => {
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  return [...varint(number * 8 + 2), ...varint(bytes.length), ...bytes];
+};
+const proto = (...parts: number[][]) => Uint8Array.from(parts.flat());
 
-// Shaped like the agent's saved steps: the metadata message ahead of the
-// top-level status carries a field 4 of its own, which must stay as it is.
-const stepPayload = (type: number, status: number) =>
-  Uint8Array.from([
-    ...varintField(1, type),
-    ...bytesField(5, [...varintField(4, RUNNING), ...bytesField(1, text("call_2769356"))]),
-    ...varintField(4, status),
-    ...bytesField(20, text(SESSION_ID)),
-  ]);
+function encodeTrajectoryMetadata(input: {
+  readonly sessionId?: string;
+  readonly workspaceUris: ReadonlyArray<string>;
+}) {
+  return proto(
+    ...input.workspaceUris.map((uri) => protoField(1, proto(protoField(1, uri)))),
+    ...(input.sessionId === undefined ? [] : [protoField(6, input.sessionId)]),
+    ...input.workspaceUris.map((uri) => protoField(7, uri)),
+  );
+}
 
-const writeConversation = (
-  filename: string,
-  steps: ReadonlyArray<{ idx: number; type: number; status: number; payloadStatus: number }>,
-) => {
-  const database = new NodeSqlite.DatabaseSync(filename);
+function writeNativeSessionDb(dbPath: string, blob?: Uint8Array) {
+  const database = new NodeSqlite.DatabaseSync(dbPath);
   try {
-    database.exec("PRAGMA journal_mode = WAL");
-    database.exec(
-      "CREATE TABLE `steps` (`idx` integer,`step_type` integer NOT NULL DEFAULT 0,`status` integer NOT NULL DEFAULT 0,`has_subtrajectory` numeric NOT NULL DEFAULT false,`metadata` blob,`error_details` blob,`permissions` blob,`task_details` blob,`render_info` blob,`step_payload` blob,`step_format` integer NOT NULL DEFAULT 0,PRIMARY KEY (`idx`))",
-    );
-    const insert = database.prepare(
-      "INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, ?, ?)",
-    );
-    for (const step of steps) {
-      insert.run(step.idx, step.type, step.status, stepPayload(step.type, step.payloadStatus));
+    database.exec("CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB)");
+    if (blob !== undefined) {
+      database
+        .prepare("INSERT INTO trajectory_metadata_blob (id, data) VALUES (?, ?)")
+        .run("main", blob);
     }
   } finally {
     database.close();
   }
-};
+}
 
-const readSteps = (filename: string) => {
-  const database = new NodeSqlite.DatabaseSync(filename, { readOnly: true });
-  try {
-    return database
-      .prepare("SELECT idx, status, step_payload FROM steps ORDER BY idx")
-      .all()
-      .map((row) => ({
-        idx: row.idx,
-        status: row.status,
-        payload: Uint8Array.from(row.step_payload as Uint8Array),
-      }));
-  } finally {
-    database.close();
-  }
-};
-
-const makeProfile = Effect.gen(function* () {
+const makeNativeSessionFixture = Effect.fn("makeNativeSessionFixture")(function* (input: {
+  readonly sessionId?: string;
+  readonly workspacePaths: ReadonlyArray<string>;
+  readonly metadataSessionId?: string;
+  readonly corruptBlob?: boolean;
+}) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const profileDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-antigravity-steps-" });
-  const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-session-files-" });
+  const profileDirectory = path.join(root, "profile");
+  const acpDirectory = path.join(profileDirectory, "antigravity-acp");
+  const conversations = path.join(acpDirectory, "conversations");
+  const annotations = path.join(acpDirectory, "annotations");
+  const sessionId = input.sessionId ?? SESSION_ID;
+  const brain = path.join(acpDirectory, "brain", sessionId);
+  const base = path.join(conversations, sessionId);
+  const annotationFile = path.join(annotations, `${sessionId}.pbtxt`);
+
   yield* fs.makeDirectory(conversations, { recursive: true });
-  return { fs, profileDirectory, conversations, path };
+  yield* fs.makeDirectory(annotations, { recursive: true });
+  yield* fs.makeDirectory(brain, { recursive: true });
+
+  const blob = input.corruptBlob
+    ? Uint8Array.from([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])
+    : encodeTrajectoryMetadata({
+        sessionId: input.metadataSessionId ?? sessionId,
+        workspaceUris: input.workspacePaths.map((entry) => NodeURL.pathToFileURL(entry).href),
+      });
+  writeNativeSessionDb(`${base}.db`, blob);
+  yield* fs.writeFileString(`${base}.db-wal`, "wal");
+  yield* fs.writeFileString(`${base}.db-shm`, "shm");
+  yield* fs.writeFileString(path.join(brain, "output.txt"), "artifact");
+  yield* fs.writeFileString(annotationFile, "annotation");
+
+  return { root, profileDirectory, base, brain, annotationFile, sessionId };
 });
 
-it.layer(NodeServices.layer)("settleOrphanedAntigravityCommands", (it) => {
-  it.effect("marks a command its dead runtime left running as failed", () =>
-    Effect.gen(function* () {
-      const { profileDirectory, conversations, path } = yield* makeProfile;
-      const filename = path.join(conversations, `${SESSION_ID}.db`);
-      writeConversation(filename, [
-        { idx: 0, type: RUN_COMMAND, status: RUNNING, payloadStatus: RUNNING },
-        { idx: 1, type: RUN_COMMAND, status: DONE, payloadStatus: DONE },
-        { idx: 2, type: PLANNER_RESPONSE, status: RUNNING, payloadStatus: RUNNING },
-        // A row whose saved step disagrees with its status column is not ours to guess at.
-        { idx: 3, type: RUN_COMMAND, status: RUNNING, payloadStatus: DONE },
-      ]);
+it.layer(NodeServices.layer)("removeAntigravitySessionFiles", (it) => {
+  it.effect(
+    "removes Antigravity 1.5+ session files without a .meta sidecar when the DB matches cwd",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-antigravity-setup-" });
+        const realCwd = yield* fs.realPath(cwd);
+        const fixture = yield* makeNativeSessionFixture({
+          workspacePaths: [realCwd, cwd],
+        });
 
-      yield* settleOrphanedAntigravityCommands({ profileDirectory, sessionId: SESSION_ID });
+        yield* removeAntigravitySessionFiles({
+          profileDirectory: fixture.profileDirectory,
+          sessionId: fixture.sessionId,
+          cwd,
+        });
 
-      expect(readSteps(filename)).toEqual([
-        { idx: 0, status: ERROR, payload: stepPayload(RUN_COMMAND, ERROR) },
-        { idx: 1, status: DONE, payload: stepPayload(RUN_COMMAND, DONE) },
-        { idx: 2, status: RUNNING, payload: stepPayload(PLANNER_RESPONSE, RUNNING) },
-        { idx: 3, status: RUNNING, payload: stepPayload(RUN_COMMAND, DONE) },
-      ]);
-    }).pipe(Effect.scoped),
+        expect(yield* fs.exists(`${fixture.base}.db`)).toBe(false);
+        expect(yield* fs.exists(`${fixture.base}.db-wal`)).toBe(false);
+        expect(yield* fs.exists(`${fixture.base}.db-shm`)).toBe(false);
+        expect(yield* fs.exists(fixture.brain)).toBe(false);
+        expect(yield* fs.exists(fixture.annotationFile)).toBe(false);
+        expect(yield* fs.exists(path.dirname(fixture.base))).toBe(true);
+      }),
   );
 
-  it.effect("never creates a conversation or follows an unsafe session id", () =>
+  it.effect("keeps a 1.5+ session DB whose metadata belongs to a different workspace", () =>
     Effect.gen(function* () {
-      const { fs, profileDirectory, conversations, path } = yield* makeProfile;
+      const fs = yield* FileSystem.FileSystem;
+      const projectCwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-project-" });
+      const helperCwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-helper-" });
+      const fixture = yield* makeNativeSessionFixture({
+        workspacePaths: [projectCwd],
+      });
 
-      yield* settleOrphanedAntigravityCommands({ profileDirectory, sessionId: SESSION_ID });
-      yield* settleOrphanedAntigravityCommands({ profileDirectory, sessionId: "../../outside" });
+      yield* removeAntigravitySessionFiles({
+        profileDirectory: fixture.profileDirectory,
+        sessionId: fixture.sessionId,
+        cwd: helperCwd,
+      });
 
-      expect(yield* fs.readDirectory(conversations)).toEqual([]);
-      expect(yield* fs.exists(path.join(profileDirectory, "outside.db"))).toBe(false);
-    }).pipe(Effect.scoped),
+      expect(yield* fs.exists(`${fixture.base}.db`)).toBe(true);
+      expect(yield* fs.exists(fixture.brain)).toBe(true);
+      expect(yield* fs.exists(fixture.annotationFile)).toBe(true);
+    }),
+  );
+
+  it.effect("keeps a 1.5+ session DB that also includes an additional workspace", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const helperCwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-helper-" });
+      const attachmentsDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-attachments-" });
+      const fixture = yield* makeNativeSessionFixture({
+        workspacePaths: [helperCwd, attachmentsDir],
+      });
+
+      yield* removeAntigravitySessionFiles({
+        profileDirectory: fixture.profileDirectory,
+        sessionId: fixture.sessionId,
+        cwd: helperCwd,
+      });
+
+      expect(yield* fs.exists(`${fixture.base}.db`)).toBe(true);
+      expect(yield* fs.exists(fixture.brain)).toBe(true);
+      expect(yield* fs.exists(fixture.annotationFile)).toBe(true);
+    }),
   );
 });
 
@@ -156,33 +187,5 @@ it.layer(NodeServices.layer)("retireAntigravityRuntimeTempDirs", (it) => {
       yield* removeRetired;
       expect((yield* fs.readDirectory(parent)).toSorted()).toEqual(["other-instance"]);
     }),
-  );
-
-  it.effect(
-    "deletes leftovers inline when they cannot be moved aside, such as on a full disk",
-    () =>
-      Effect.gen(function* () {
-        const removed: Array<string> = [];
-        const fs = FileSystem.makeNoop({
-          exists: () => Effect.succeed(true),
-          makeTempDirectory: () =>
-            Effect.fail(
-              PlatformError.systemError({
-                _tag: "Unknown",
-                module: "FileSystem",
-                method: "makeTempDirectory",
-                description: "ENOSPC",
-              }),
-            ),
-          remove: (path) => Effect.sync(() => void removed.push(path)),
-          readDirectory: () => Effect.succeed([]),
-        });
-
-        const removeRetired = yield* retireAntigravityRuntimeTempDirs(
-          "/state/antigravity-tmp/abc123",
-        ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
-        yield* removeRetired;
-        expect(removed).toEqual(["/state/antigravity-tmp/abc123"]);
-      }),
   );
 });

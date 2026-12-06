@@ -1,7 +1,9 @@
 import { CheckIcon, CircleDotIcon, CircleIcon, ListTodoIcon } from "lucide-react";
 import { memo, type ComponentProps } from "react";
 
-import { formatDuration } from "../../session-logic";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { useMessages } from "gt-react";
+
 import { cn } from "~/lib/utils";
 import { ComposerBanner } from "./ComposerBanner";
 
@@ -147,6 +149,7 @@ export const ComposerTasksContent = memo(function ComposerTasksContent({
   readonly progress: ComposerTasksProgress;
   readonly steps: readonly ComposerTaskStep[];
 }) {
+  const m = useMessages();
   return (
     <div
       data-chat-composer-collapsed-controls="true"
@@ -205,7 +208,7 @@ export const ComposerTasksContent = memo(function ComposerTasksContent({
                     data-composer-task-duration="true"
                   >
                     {step.durationMs !== undefined
-                      ? formatDuration(step.durationMs)
+                      ? formatDuration(step.durationMs, m)
                       : step.status === "inProgress" && progress.live
                         ? "now"
                         : null}

@@ -161,6 +161,11 @@ type PendingThreadConfirmation = ThreadConfirmationContent & {
  * confirmation in React means desktop uses the same themed dialog as web and
  * remote clients instead of falling through to the native dialog bridge.
  */
+export type ThreadConfirmationRequests = Pick<
+  ReturnType<typeof useThreadDeleteConfirmation>,
+  "requestDeleteConfirmation" | "requestConfirmation"
+>;
+
 export function useThreadDeleteConfirmation(): {
   requestDeleteConfirmation: (request: ThreadDeleteConfirmationRequest) => void;
   requestConfirmation: (request: ThreadConfirmationContent) => Promise<boolean>;

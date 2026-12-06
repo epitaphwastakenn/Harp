@@ -15,8 +15,10 @@ import {
   setRoutesInCatalog,
   replaceCatalogValue,
   Persistence,
+  ThreadTriageOutboxStore,
   makeStoredShellSnapshotEncoder,
 } from "@t3tools/client-runtime/platform";
+import { msg } from "gt-react";
 import {
   ConnectionTransientError,
   ConnectionBlockedError,
@@ -39,6 +41,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { m } from "../i18n/messages";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import {
   makeThreadSaveTracker,
@@ -47,6 +50,7 @@ import {
   THREAD_CACHE_MAX_ENTRY_CHARS,
   type ThreadCacheIndexEntry,
 } from "./threadCachePolicy";
+import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "t3code:connection-runtime";
 const DATABASE_VERSION = 6;
@@ -100,38 +104,67 @@ const encodeStoredServerConfig = Schema.encodeEffect(StoredServerConfigJson);
 const decodeStoredVcsRefs = Schema.decodeUnknownEffect(StoredVcsRefsJson);
 const encodeStoredVcsRefs = Schema.encodeEffect(StoredVcsRefsJson);
 
-function catalogError(operation: string, cause: unknown) {
+const CATALOG_FAILURE = {
+  open: ({ cause }: { cause: string }) =>
+    msg`Could not open the local connection catalog: ${{ cause }}`,
+  read: ({ cause }: { cause: string }) =>
+    msg`Could not read the local connection catalog: ${{ cause }}`,
+  write: ({ cause }: { cause: string }) =>
+    msg`Could not write the local connection catalog: ${{ cause }}`,
+  remove: ({ cause }: { cause: string }) =>
+    msg`Could not remove the local connection catalog: ${{ cause }}`,
+  decode: ({ cause }: { cause: string }) =>
+    msg`Could not decode the local connection catalog: ${{ cause }}`,
+  encode: ({ cause }: { cause: string }) =>
+    msg`Could not encode the local connection catalog: ${{ cause }}`,
+  load: ({ cause }: { cause: string }) =>
+    msg`Could not load the local connection catalog: ${{ cause }}`,
+  save: ({ cause }: { cause: string }) =>
+    msg`Could not save the local connection catalog: ${{ cause }}`,
+  "save pull request routing permissions in": ({ cause }: { cause: string }) =>
+    msg`Could not save pull request routing permissions in the local connection catalog: ${{ cause }}`,
+};
+
+function catalogError(operation: keyof typeof CATALOG_FAILURE, cause: unknown) {
   return new ConnectionTransientError({
     reason: "remote-unavailable",
-    detail: `Could not ${operation} the local connection catalog: ${String(cause)}`,
+    detail: m(CATALOG_FAILURE[operation]({ cause: String(cause) })),
   });
 }
 
-function persistenceError(
-  operation:
-    | "list-targets"
-    | "list-disabled-targets"
-    | "register-connection"
-    | "set-connection-routes"
-    | "remove-connection"
-    | "set-connection-enabled"
-    | "load-shell"
-    | "save-shell"
-    | "load-thread"
-    | "save-thread"
-    | "remove-thread"
-    | "load-server-config"
-    | "save-server-config"
-    | "load-vcs-refs"
-    | "save-vcs-refs"
-    | "remove-vcs-refs"
-    | "clear-vcs-refs"
-    | "clear-environment",
-  cause: unknown,
-) {
+const PERSISTENCE_FAILURE = {
+  "list-targets": ({ cause }: { cause: string }) => msg`Could not list targets: ${{ cause }}`,
+  "list-disabled-targets": ({ cause }: { cause: string }) =>
+    msg`Could not list disabled targets: ${{ cause }}`,
+  "register-connection": ({ cause }: { cause: string }) =>
+    msg`Could not register connection: ${{ cause }}`,
+  "set-connection-routes": ({ cause }: { cause: string }) =>
+    msg`Could not set connection routes: ${{ cause }}`,
+  "remove-connection": ({ cause }: { cause: string }) =>
+    msg`Could not remove connection: ${{ cause }}`,
+  "set-connection-enabled": ({ cause }: { cause: string }) =>
+    msg`Could not set connection enabled: ${{ cause }}`,
+  "load-shell": ({ cause }: { cause: string }) => msg`Could not load shell: ${{ cause }}`,
+  "save-shell": ({ cause }: { cause: string }) => msg`Could not save shell: ${{ cause }}`,
+  "load-thread": ({ cause }: { cause: string }) => msg`Could not load thread: ${{ cause }}`,
+  "save-thread": ({ cause }: { cause: string }) => msg`Could not save thread: ${{ cause }}`,
+  "remove-thread": ({ cause }: { cause: string }) => msg`Could not remove thread: ${{ cause }}`,
+  "load-server-config": ({ cause }: { cause: string }) =>
+    msg`Could not load server config: ${{ cause }}`,
+  "save-server-config": ({ cause }: { cause: string }) =>
+    msg`Could not save server config: ${{ cause }}`,
+  "load-vcs-refs": ({ cause }: { cause: string }) => msg`Could not load vcs refs: ${{ cause }}`,
+  "save-vcs-refs": ({ cause }: { cause: string }) => msg`Could not save vcs refs: ${{ cause }}`,
+  "remove-vcs-refs": ({ cause }: { cause: string }) => msg`Could not remove vcs refs: ${{ cause }}`,
+  "clear-vcs-refs": ({ cause }: { cause: string }) => msg`Could not clear vcs refs: ${{ cause }}`,
+  "clear-environment": ({ cause }: { cause: string }) =>
+    msg`Could not clear environment: ${{ cause }}`,
+};
+
+function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: unknown) {
   return new Persistence.ConnectionPersistenceError({
     operation,
-    message: `Could not ${operation.replaceAll("-", " ")}: ${String(cause)}`,
+    message: m(PERSISTENCE_FAILURE[operation]({ cause: String(cause) })),
   });
 }
 
@@ -139,7 +172,9 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
   return yield* Effect.callback<IDBDatabase, ConnectionTransientError>((resume) => {
     if (typeof indexedDB === "undefined") {
       resume(
-        Effect.fail(catalogError("open", "IndexedDB is unavailable in this browser context.")),
+        Effect.fail(
+          catalogError("open", m(msg("IndexedDB is unavailable in this browser context."))),
+        ),
       );
       return;
     }
@@ -175,7 +210,9 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
         }
       });
       request.addEventListener("error", () => {
-        resume(Effect.fail(catalogError("open", request.error ?? "Unknown IndexedDB error")));
+        resume(
+          Effect.fail(catalogError("open", request.error ?? m(msg("Unknown IndexedDB error")))),
+        );
       });
       request.addEventListener("success", () => {
         resume(Effect.succeed(request.result));
@@ -259,7 +296,11 @@ function readDatabaseValueOnConnection(database: IDBDatabase, storeName: string,
     try {
       const request = database.transaction(storeName, "readonly").objectStore(storeName).get(key);
       request.addEventListener("error", () => {
-        resume(Effect.fail(catalogError("read", request.error ?? "Unknown IndexedDB read error")));
+        resume(
+          Effect.fail(
+            catalogError("read", request.error ?? m(msg("Unknown IndexedDB read error"))),
+          ),
+        );
       });
       request.addEventListener("success", () => {
         resume(Effect.succeed(request.result));
@@ -282,7 +323,9 @@ function writeDatabaseValueOnConnection(
       // Commit failures can fire abort without error; every failed write fires abort.
       transaction.addEventListener("abort", () => {
         resume(
-          Effect.fail(catalogError("write", transaction.error ?? "Unknown IndexedDB write error")),
+          Effect.fail(
+            catalogError("write", transaction.error ?? m(msg("Unknown IndexedDB write error"))),
+          ),
         );
       });
       transaction.addEventListener("complete", () => {
@@ -306,7 +349,7 @@ function removeDatabaseValueOnConnection(
       transaction.addEventListener("abort", () => {
         resume(
           Effect.fail(
-            catalogError("remove", transaction.error ?? "Unknown IndexedDB remove error"),
+            catalogError("remove", transaction.error ?? m(msg("Unknown IndexedDB remove error"))),
           ),
         );
       });
@@ -331,7 +374,7 @@ function removeDatabaseValuesInRangeOnConnection(
       transaction.addEventListener("abort", () => {
         resume(
           Effect.fail(
-            catalogError("remove", transaction.error ?? "Unknown IndexedDB cursor error"),
+            catalogError("remove", transaction.error ?? m(msg("Unknown IndexedDB cursor error"))),
           ),
         );
       });
@@ -341,7 +384,9 @@ function removeDatabaseValuesInRangeOnConnection(
       const request = transaction.objectStore(storeName).openCursor(range);
       request.addEventListener("error", () => {
         resume(
-          Effect.fail(catalogError("remove", request.error ?? "Unknown IndexedDB cursor error")),
+          Effect.fail(
+            catalogError("remove", request.error ?? m(msg("Unknown IndexedDB cursor error"))),
+          ),
         );
       });
       request.addEventListener("success", () => {
@@ -376,7 +421,9 @@ function saveQueryOnConnection(
       const transaction = database.transaction(QUERY_STORE_NAME, "readwrite");
       transaction.addEventListener("abort", () => {
         resume(
-          Effect.fail(catalogError("write", transaction.error ?? "Unknown IndexedDB write error")),
+          Effect.fail(
+            catalogError("write", transaction.error ?? m(msg("Unknown IndexedDB write error"))),
+          ),
         );
       });
       transaction.addEventListener("complete", () => {
@@ -473,7 +520,7 @@ function environmentKeyRange(environmentId: EnvironmentId) {
 // Thread values and their recency index change together, so one transaction covers both.
 function runThreadCacheTransaction(
   database: IDBDatabase,
-  operation: string,
+  operation: keyof typeof CATALOG_FAILURE,
   work: (stores: { readonly threads: IDBObjectStore; readonly index: IDBObjectStore }) => void,
 ) {
   return Effect.callback<void, ConnectionTransientError>((resume) => {
@@ -486,7 +533,9 @@ function runThreadCacheTransaction(
       transaction = opened;
       opened.addEventListener("abort", () => {
         resume(
-          Effect.fail(catalogError(operation, opened.error ?? "Unknown IndexedDB write error")),
+          Effect.fail(
+            catalogError(operation, opened.error ?? m(msg("Unknown IndexedDB write error"))),
+          ),
         );
       });
       opened.addEventListener("complete", () => {
@@ -598,7 +647,7 @@ export interface CatalogBackend {
   readonly quarantine?: (raw: string) => Effect.Effect<void, ConnectionTransientError>;
 }
 
-export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
+function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   const bridge = window.desktopBridge;
   if (bridge !== undefined) {
     return {
@@ -617,7 +666,7 @@ export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
               : Effect.fail(
                   catalogError(
                     "save",
-                    "Desktop secure storage is unavailable in this system context.",
+                    m(msg("Desktop secure storage is unavailable in this system context.")),
                   ),
                 ),
           ),
@@ -789,7 +838,7 @@ export function makeBrowserPullRequestRoutingPermissions(
       if (connectionKey === null)
         return yield* new ConnectionBlockedError({
           reason: "configuration",
-          detail: "This environment does not have a saved connection endpoint.",
+          detail: m(msg("This environment does not have a saved connection endpoint.")),
         });
       return yield* write(
         entry.target.environmentId,
@@ -1257,6 +1306,7 @@ export const layer = Layer.effectContext(
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),
       Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
       Context.add(Persistence.EnvironmentCacheStore, cacheStore),
+      Context.add(ThreadTriageOutboxStore, browserThreadTriageOutboxStore),
       Context.add(EnvironmentQueryStore, queryStore),
     );
   }),

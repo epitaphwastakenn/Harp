@@ -2,19 +2,18 @@
 
 A provider integration is judged by whether every Harp feature behaves honestly on it, not by
 whether a turn runs. This page lists the decisions and evidence a new driver needs. The
-[provider constraints](./providers.md) and the
-[capability system](../orchestration-v2/provider-capability-system.md) explain why these rules exist.
+[provider constraints](./03_providers.md) and the [integration policy](./03_providers.md#choose-the-integration-shape)
+explain why these rules exist.
 
 ## Choose the integration shape
 
 - **ACP agents** start as [ACP Registry](../user/providers-acp.md) entries, which follow the ACP
   spec with no per-agent handling. An agent gets a dedicated driver only when it needs behavior the
   spec does not cover, and then it is a small flavor over the
-  [shared ACP adapter](../../packages/provider-acp/src/server/adapter.ts), like Grok
-  and Antigravity. Never add agent-id checks to the generic registry adapter.
+  [shared ACP adapter](../../packages/provider-acp/src/server/adapter.ts), like Antigravity. Never add agent-id checks to the generic registry adapter.
 - **Other protocols** get a native adapter that implements
   [`ProviderAdapterV2`](../../packages/provider-core/src/server/ProviderAdapter.ts), like Codex,
-  Claude, Cursor, OpenCode, Pi, and Muse.
+  Claude, Grok Build (Cursor SDK), OpenCode, Pi, Muse, and CommandCode.
 
 Provider-specific behavior stays in the adapter and driver. Orchestration and clients read
 capabilities, never the driver kind.
@@ -26,8 +25,8 @@ capabilities, never the driver kind.
   falls back, for example to portable context handoff for forks. A capability left on that fails
   at runtime is a bug.
 - **Permission modes.** Offer only modes the provider enforces natively, through
-  `supportedRuntimeModes` in the provider presentation ([Grok](../../packages/provider-grok/src/server/status.ts)
-  and [Pi](../../packages/provider-pi/src/server/status.ts) are examples). Do not imitate a missing
+  `supportedRuntimeModes` in the provider presentation ([Pi](../../packages/provider-pi/src/server/status.ts)
+  is an example). Do not imitate a missing
   mode by answering approvals in Harp: Harp's check is weaker than the agent's own enforcement. The
   server runs an unoffered stored mode as Supervised
   ([`RuntimePolicy.ts`](../../apps/server/src/orchestration-v2/RuntimePolicy.ts)).
@@ -46,12 +45,12 @@ capabilities, never the driver kind.
 - **Harp MCP tools.** Inject the thread's MCP server so agents can use Harp's tools, and make a turn
   survive when that server is unreachable.
 - **Updates.** Run an update only through the installer that provably owns the binary; otherwise
-  leave it manual. See [`providerMaintenance.ts`](../../apps/server/src/provider/providerMaintenance.ts).
+  leave it manual. See [`providerMaintenanceRunner.ts`](../../apps/server/src/provider/providerMaintenanceRunner.ts).
 
 ## Tests
 
 Prove adapter behavior with replay fixtures: a provider transcript replayed through the real
-orchestrator, adapter, and projections. See the [testing strategy](../orchestration-v2/testing-strategy.md).
+orchestrator, adapter, and projections. See [testing](./15_testing.md).
 
 - Record transcripts from the real provider with a recorder script in
   [`apps/server/scripts`](../../apps/server/scripts) (`record-*-replay-fixture.ts`). A new protocol
@@ -86,7 +85,7 @@ produce catches them.
   sending.
 - **Work the provider starts on its own.** Background commands, subagents, workflows, and goals can
   finish or start a turn after Harp's turn settled. Offer a continuation through
-  [`ProviderContinuationRequests`](../../packages/provider-core/src/server/continuationRequests.ts)
+  [`ProviderContinuationRequests`](../../packages/provider-core/src/server/ProviderContinuationRequests.ts)
   so the parent wakes, and report `hasPendingBackgroundWork` so the session is not released as
   idle. Dropping it, or killing the session, loses the result.
 - **Subagents outlive the run that launched them.** A child can report after its parent's turn
@@ -125,7 +124,7 @@ A provider lives in its own `packages/provider-<name>` package, with
   [`builtInDrivers.ts`](../../apps/server/src/provider/builtInDrivers.ts). The driver carries its
   adapter driver. Also its position in the [status order](../../apps/server/src/provider/providerStatusCache.ts), a
   compatibility policy in [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json)
-  (bump `updatedAt`; see [model manifest](./model-manifest.md)), and its default model in contracts.
+  (bump `updatedAt`; see [model manifest](./03_providers.md#model-manifest)), and its default model in contracts.
 - **Client registration:** the client definition in the web provider registry, and
   settings search terms. Clients draw the package icon; do not add a per-driver icon branch.
 - **Docs:** a `docs/user/providers-<name>.md` guide in the product's voice, a row in the

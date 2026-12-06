@@ -102,7 +102,7 @@ describe("managedServersFor", () => {
 describe("hiddenOfficialTools", () => {
   const settings = (patch: Partial<RobloxStudioSettings>, mcpServers = {}) => ({
     ...withRoblox(patch),
-    mcpServers,
+    globalMcpServers: mcpServers,
   });
 
   it("hides the tools Harp already has only while both servers run", () => {

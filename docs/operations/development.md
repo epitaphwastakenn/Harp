@@ -25,7 +25,7 @@ vp run dev
 Open the pairing URL printed by the dev runner. The bare origin does not authenticate
 a new browser.
 
-Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Code and Codespaces setup.
+Prefer a container? See [Dev container](./01_devcontainer.md) for VS Code and Codespaces setup.
 
 ## Choosing a dev process
 
@@ -113,7 +113,7 @@ days. Reload an old tab if its URL now serves a replacement environment.
 The token and startup pairing URLs are reusable administrative secrets. Never put them in a
 commit, pull request, or public output. Every server still seeds its own auth database record at
 startup and keeps its own SQLite data, signing key, and revocation state. Desktop and non-dev
-servers ignore the value. See [environment authentication](../internals/environment-auth.md#reusable-dev-credential)
+servers ignore the value. See [environment authentication](../internals/04_environment-auth.md#reusable-dev-credential)
 for the security model.
 
 ## Checks

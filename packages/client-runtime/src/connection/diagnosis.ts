@@ -1,6 +1,8 @@
 import * as DateTime from "effect/DateTime";
 
 import type { ConnectionAttemptError, ConnectionHop, SupervisorConnectionState } from "./model.ts";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
 
@@ -47,56 +49,61 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   return null;
 }
 
-function headline(host: string, located: Located, failure: ConnectionAttemptError | null): string {
+function headline(
+  host: string,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+  resolve: M,
+): string {
   switch (located.cause) {
     case "offline":
-      return "This device is offline";
+      return resolve(msg("This device is offline"));
     case "outdated":
-      return `${host} runs an older Harp`;
+      return resolve(msg`${{ host }} runs an older Harp`);
     case null:
       break;
   }
   switch (located.hop) {
     case "device":
-      return "This device could not prepare the connection";
+      return resolve(msg("This device could not prepare the connection"));
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
-        ? `Harp on ${host} did not accept this device`
-        : `Harp on ${host} did not answer`;
+        ? resolve(msg`Harp on ${{ host }} did not accept this device`)
+        : resolve(msg`Harp on ${{ host }} did not answer`);
   }
 }
 
-function steps(host: string, located: Located): string[] {
+function steps(host: string, located: Located, resolve: M): string[] {
   switch (located.cause) {
     case "offline":
-      return ["Connect this device to the internet. Harp reconnects on its own."];
+      return [resolve(msg("Connect this device to the internet. Harp reconnects on its own."))];
     case "outdated":
-      return [`Update Harp on ${host}.`];
+      return [resolve(msg`Update Harp on ${{ host }}.`)];
     case null:
       break;
   }
   switch (located.hop) {
     case "device":
       return [
-        "Restart Harp on this device.",
-        `If it keeps failing, remove ${host} from this device and add it again.`,
+        resolve(msg("Restart Harp on this device.")),
+        resolve(msg`If it keeps failing, remove ${{ host }} from this device and add it again.`),
       ];
     case "server":
       return [
-        `Make sure Harp is running on ${host}.`,
-        "Retry. If it keeps failing, copy the diagnostics.",
+        resolve(msg`Make sure Harp is running on ${{ host }}.`),
+        resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
   }
 }
 
 const HOP_ORDER: ReadonlyArray<ConnectionHop> = ["device", "server"];
 
-function hopLabel(hop: ConnectionHop, host: string): string {
+function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
   switch (hop) {
     case "device":
-      return "This device";
+      return resolve(msg("This device"));
     case "server":
-      return `Harp on ${host}`;
+      return resolve(msg`Harp on ${{ host }}`);
   }
 }
 
@@ -106,6 +113,7 @@ function hopLabel(hop: ConnectionHop, host: string): string {
  */
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
+  resolve: M = mFallback,
 ): ConnectionDiagnosis | null {
   const located = locate(input);
   if (located === null) return null;
@@ -114,7 +122,7 @@ export function presentConnectionDiagnosis(
   const failedIndex = HOP_ORDER.indexOf(located.hop);
   const hops = HOP_ORDER.map((hop, index): ConnectionDiagnosisHop => ({
     hop,
-    label: hopLabel(hop, host),
+    label: hopLabel(hop, host, resolve),
     result: index < failedIndex ? "ok" : index === failedIndex ? "failed" : "unchecked",
   }));
 
@@ -122,24 +130,30 @@ export function presentConnectionDiagnosis(
   const add = (label: string, value: string | number | null | undefined) => {
     if (value !== null && value !== undefined && value !== "") facts.push([label, String(value)]);
   };
-  add("Cause", located.cause ?? failure?.reason);
-  add("HTTP status", failure?.httpStatus);
-  add("Attempts", input.state.attempt > 0 ? input.state.attempt : null);
   add(
-    "Next retry",
+    resolve(msg({ context: "diagnostics field label" })`Cause`),
+    located.cause ?? failure?.reason,
+  );
+  add(resolve(msg("HTTP status")), failure?.httpStatus);
+  add(
+    resolve(msg({ context: "diagnostics field label" })`Attempts`),
+    input.state.attempt > 0 ? input.state.attempt : null,
+  );
+  add(
+    resolve(msg("Next retry")),
     input.state.retryAt === null
       ? null
       : DateTime.formatIso(DateTime.makeUnsafe(input.state.retryAt)),
   );
-  add("App version", input.clientVersion);
-  add("Host version", input.serverVersion);
-  add("Error", failure?.detail);
-  add("Trace ID", failure?.traceId);
+  add(resolve(msg("App version")), input.clientVersion);
+  add(resolve(msg("Host version")), input.serverVersion);
+  add(resolve(msg({ context: "diagnostics field label" })`Error`), failure?.detail);
+  add(resolve(msg("Trace ID")), failure?.traceId);
 
   return {
-    headline: headline(host, located, failure),
+    headline: headline(host, located, failure, resolve),
     hops,
-    steps: steps(host, located),
+    steps: steps(host, located, resolve),
     facts,
   };
 }

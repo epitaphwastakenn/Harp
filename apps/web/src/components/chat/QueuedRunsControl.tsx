@@ -1,26 +1,41 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
-import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import {
+  isAttachmentOnlyBootstrapPrompt,
+  replaceComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import type {
   ChatAttachment as ContractChatAttachment,
   EnvironmentId,
+  KeybindingShortcut,
   MessageId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { CornerUpRightIcon, GripVerticalIcon, ListOrderedIcon, PencilIcon } from "lucide-react";
 import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { useAssetUrls } from "../../assets/assetUrls";
 import { threadEnvironment } from "../../state/threads";
-import { useThreadProjection } from "../../state/entities";
+import { useQuietThreadProjection } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { isImageAttachment, type ChatMessage } from "../../types";
 import { cn } from "~/lib/utils";
+import { markdownProseDirection } from "~/textDirection";
+import { m } from "../../i18n/messages";
+import { formatShortcutLabel } from "../../keybindings";
 import { ComposerBanner } from "./ComposerBanner";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { toastManager } from "../ui/toast";
 
 export interface EditQueuedRunRequest {
   readonly runId: RunId;
@@ -48,7 +63,7 @@ function queuedImageResources(projection: ThreadQueueProjection | undefined) {
   if (!projection) return [];
   return deriveThreadQueueWorkflowState(projection).queuedRuns.flatMap(({ attachments }) =>
     attachments.flatMap((attachment) =>
-      attachment.type === "image"
+      isImageAttachment(attachment)
         ? [{ _tag: "attachment" as const, attachmentId: attachment.id }]
         : [],
     ),
@@ -60,7 +75,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
-  readonly steerShortcutLabel?: string | null;
+  readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -68,10 +83,14 @@ export function QueuedRunsControl({
     Pick<ChatMessage, "id" | "inputIntent" | "text" | "attachments">
   >;
   readonly editingRunId: RunId | null;
+  readonly workspaceMissing?: boolean;
   readonly onEditQueuedRun: (request: EditQueuedRunRequest) => void;
   readonly onCancelEdit: () => void;
 }) {
-  const projection = useThreadProjection(
+  const gt = useGT();
+  const messages = useMessages();
+  const steerShortcutLabel = props.steerShortcut ? formatShortcutLabel(props.steerShortcut) : null;
+  const projection = useQuietThreadProjection(
     scopeThreadRef(props.environmentId, props.threadId),
   )?.projection;
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
@@ -95,15 +114,17 @@ export function QueuedRunsControl({
     props.environmentId,
     queuedImageAttachmentResources,
   );
-  const workflow = projection ? deriveThreadQueueWorkflowState(projection) : null;
+  const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
   const queued = workflow?.queuedRuns ?? [];
   const activeRun = workflow?.activeRun ?? null;
   const canReorder = workflow?.canReorder === true;
   // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
-  const canSendRun = (freshContext: boolean) =>
-    workflow?.canSendNow === true ||
-    (workflow?.canPromoteToSteer === true &&
-      (!freshContext || workflow.promoteSkipsCompaction === true));
+  const canSendRun = (freshContext: boolean, stopBlocksPromotion = false) =>
+    !props.workspaceMissing &&
+    (workflow?.canSendNow === true ||
+      (workflow?.canPromoteToSteer === true &&
+        !stopBlocksPromotion &&
+        (!freshContext || workflow.promoteSkipsCompaction === true)));
   const queuedImageUrlById = new Map(
     queuedImageAttachmentUrls.flatMap((url, index) => {
       const resource = queuedImageAttachmentResources[index];
@@ -119,6 +140,7 @@ export function QueuedRunsControl({
       runId: run.id,
       messageId: run.userMessageId,
       freshContext: run.freshContext === true,
+      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
       serverIndex,
       text,
       attachments,
@@ -136,6 +158,7 @@ export function QueuedRunsControl({
       runId: null,
       messageId: null,
       freshContext: false,
+      stopBlocksPromotion: false,
       serverIndex: null,
       text: message.text,
       attachments: [] as ReadonlyArray<ContractChatAttachment>,
@@ -176,25 +199,44 @@ export function QueuedRunsControl({
     if (!canSendRun(freshContext) || steerInFlightRef.current) return;
     steerInFlightRef.current = true;
     setBusyRunId(queuedRunId);
-    if (workflow?.canSendNow) {
-      await resume({
-        environmentId: props.environmentId,
-        input: { threadId: props.threadId, runId: queuedRunId },
-      });
-    } else if (activeRun !== null) {
-      await promote({
-        environmentId: props.environmentId,
-        input: { threadId: props.threadId, queuedRunId, targetRunId: activeRun.id },
-      });
-    }
+    const result = workflow?.canSendNow
+      ? await resume({
+          environmentId: props.environmentId,
+          input: { threadId: props.threadId, runId: queuedRunId },
+        })
+      : activeRun !== null
+        ? await promote({
+            environmentId: props.environmentId,
+            input: { threadId: props.threadId, queuedRunId, targetRunId: activeRun.id },
+          })
+        : null;
     steerInFlightRef.current = false;
     setBusyRunId(null);
+    if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not send queued message")),
+        description:
+          error instanceof Error
+            ? (thrownErrorMessage(error, m) ?? error.message)
+            : m(msg("An error occurred.")),
+      });
+    }
   };
 
   useImperativeHandle(ref, () => ({
     steerNext(repeat) {
       const next = queued[0];
-      if (!next || !canSendRun(next.run.freshContext === true)) return false;
+      if (!next) return optimisticQueued.length > 0;
+      // Keep the chord whenever a queued head exists, even if blocked or being edited,
+      // so it cannot fall through to submit the composer draft or insert a line break.
+      if (
+        next.run.id === props.editingRunId ||
+        !canSendRun(next.run.freshContext === true, next.stopBlocksPromotion)
+      ) {
+        return true;
+      }
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
       return true;
     },
@@ -232,14 +274,20 @@ export function QueuedRunsControl({
     <ComposerBanner.Attachment>
       <ComposerBanner.Root
         role="region"
-        aria-label={`${items.length} queued message${items.length === 1 ? "" : "s"}`}
+        aria-label={gt`${plural(
+          { count: items.length },
+          {
+            one: part`${{ count: items.length }} queued message`,
+            other: part`${{ count: items.length }} queued messages`,
+          },
+        )}`}
         aria-live="polite"
         data-chat-composer-collapsed-controls="true"
         className="relative z-0"
       >
         <ComposerBanner.Row
           render={<button type="button" />}
-          aria-label={expanded ? "Collapse queued messages" : "Expand queued messages"}
+          aria-label={expanded ? gt`Collapse queued messages` : gt`Expand queued messages`}
           aria-expanded={expanded}
           aria-controls={queueListId}
           onPointerDown={(event) => event.preventDefault()}
@@ -248,7 +296,9 @@ export function QueuedRunsControl({
           <ComposerBanner.Icon>
             <ListOrderedIcon />
           </ComposerBanner.Icon>
-          <ComposerBanner.Content className="text-muted-foreground">Queued</ComposerBanner.Content>
+          <ComposerBanner.Content className="text-muted-foreground">
+            <T context="queued messages heading">Queued</T>
+          </ComposerBanner.Content>
           <ComposerBanner.Actions>
             <ComposerBanner.Count>{items.length}</ComposerBanner.Count>
             <ComposerBanner.ToggleIcon expanded={expanded} />
@@ -257,9 +307,13 @@ export function QueuedRunsControl({
         <ComposerBanner.Scroll className={cn("max-h-32", !expanded && "hidden")}>
           <ComposerBanner.Children render={<ol />} id={queueListId}>
             {items.map((item) => {
-              const previewText = assistantCitationsToPlainText(
-                replaceComposerContextReferences(item.text, (reference) => reference.label),
-              ).trim();
+              const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
+                ? ""
+                : assistantCitationsToPlainText(
+                    composerFileLinksToPlainText(
+                      replaceComposerContextReferences(item.text, (reference) => reference.label),
+                    ),
+                  ).trim();
               const rowRunId = item.runId;
               const rowServerIndex = item.serverIndex;
               const isEditing = rowRunId !== null && rowRunId === props.editingRunId;
@@ -327,7 +381,7 @@ export function QueuedRunsControl({
                         <Button
                           size="icon-xs"
                           variant="ghost-muted"
-                          aria-label="Reorder queued message (drag, or press the arrow keys)"
+                          aria-label={gt`Reorder queued message (drag, or press the arrow keys)`}
                           className="cursor-grab active:cursor-grabbing disabled:cursor-default"
                           disabled={busyRunId !== null}
                           onPointerDown={() => {
@@ -351,7 +405,11 @@ export function QueuedRunsControl({
                     ) : null}
                   </ComposerBanner.Icon>
                   <ComposerBanner.Content>
-                    {isEditing ? <span className="sr-only">Editing queued message: </span> : null}
+                    {isEditing ? (
+                      <span className="sr-only">
+                        <T>Editing queued message:</T>{" "}
+                      </span>
+                    ) : null}
                     {item.thumbnails.length > 0 ? (
                       <span className="flex shrink-0 items-center gap-0.5">
                         {item.thumbnails.map((thumbnail) => (
@@ -375,96 +433,111 @@ export function QueuedRunsControl({
                         ))}
                       </span>
                     ) : null}
-                    <Tooltip>
-                      <TooltipTrigger render={<span className="min-w-0 flex-1 truncate" />}>
-                        {previewText}
-                      </TooltipTrigger>
-                      <TooltipPopup side="top" className="max-w-96 break-words">
-                        {previewText}
-                      </TooltipPopup>
-                    </Tooltip>
+                    <SharedTooltipTrigger
+                      render={
+                        <span
+                          dir={markdownProseDirection(previewText)}
+                          className="min-w-0 flex-1 truncate"
+                        />
+                      }
+                      label={previewText}
+                      side="top"
+                      className="max-w-96 break-words"
+                    >
+                      {previewText}
+                    </SharedTooltipTrigger>
                   </ComposerBanner.Content>
                   <ComposerBanner.Actions>
                     {isEditing ? (
                       <Button
                         size="xs"
                         variant="ghost-muted"
-                        aria-label="Cancel editing queued message"
+                        aria-label={gt`Cancel editing queued message`}
                         onClick={props.onCancelEdit}
                       >
-                        Cancel
+                        <T>Cancel</T>
                       </Button>
                     ) : (
                       <>
                         <span className="opacity-0 group-focus-within/queued:opacity-100 group-hover/queued:opacity-100 pointer-coarse:opacity-100">
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  size="icon-xs"
-                                  variant="ghost-muted"
-                                  aria-label="Edit queued message"
-                                  disabled={item.runId === null || busyRunId !== null}
-                                  onClick={() => {
-                                    if (item.runId !== null && item.messageId !== null) {
-                                      props.onEditQueuedRun({
-                                        runId: item.runId,
-                                        messageId: item.messageId,
-                                        text: item.text,
-                                        attachments: item.attachments,
-                                      });
-                                    }
-                                  }}
-                                />
-                              }
-                            >
-                              <PencilIcon />
-                            </TooltipTrigger>
-                            <TooltipPopup>
-                              {`Edit in the composer${item.serverIndex === queued.length - 1 && props.editShortcutLabel ? ` (${props.editShortcutLabel})` : ""}`}
-                            </TooltipPopup>
-                          </Tooltip>
-                        </span>
-                        {item.serverIndex === 0 ? (
-                          <Tooltip>
-                            <TooltipTrigger render={<span className="flex shrink-0" />}>
-                              <Button
-                                size="xs"
-                                variant="ghost-muted"
-                                disabled={
-                                  item.runId === null ||
-                                  busyRunId !== null ||
-                                  !canSendRun(item.freshContext)
-                                }
-                                onClick={() => {
-                                  if (item.runId !== null) {
-                                    void sendQueuedMessage(item.runId);
-                                  }
-                                }}
-                              >
-                                <CornerUpRightIcon />
-                                {workflow?.canSendNow ? "Send now" : "Steer"}
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipPopup>
-                              {`${workflow?.canSendNow ? "Start a turn with this message" : "Send as a steer instead"}${item.serverIndex === 0 && props.steerShortcutLabel ? ` (${props.steerShortcutLabel})` : ""}`}
-                            </TooltipPopup>
-                          </Tooltip>
-                        ) : null}
-                        <Tooltip>
-                          <TooltipTrigger
+                          <SharedTooltipTrigger
                             render={
-                              <ComposerBanner.Dismiss
-                                aria-label="Remove queued message"
+                              <Button
+                                size="icon-xs"
+                                variant="ghost-muted"
+                                aria-label={gt`Edit queued message`}
                                 disabled={item.runId === null || busyRunId !== null}
                                 onClick={() => {
-                                  if (item.runId !== null) void remove(item.runId);
+                                  if (item.runId !== null && item.messageId !== null) {
+                                    props.onEditQueuedRun({
+                                      runId: item.runId,
+                                      messageId: item.messageId,
+                                      text: item.text,
+                                      attachments: item.attachments,
+                                    });
+                                  }
                                 }}
                               />
                             }
-                          />
-                          <TooltipPopup>Remove from queue</TooltipPopup>
-                        </Tooltip>
+                            label={
+                              item.serverIndex === queued.length - 1 && props.editShortcutLabel
+                                ? gt`Edit in the composer (${{ shortcut: props.editShortcutLabel }})`
+                                : gt`Edit in the composer`
+                            }
+                          >
+                            <PencilIcon />
+                          </SharedTooltipTrigger>
+                        </span>
+                        {item.serverIndex === 0 ? (
+                          <SharedTooltipTrigger
+                            render={<span className="flex shrink-0" />}
+                            label={
+                              steerShortcutLabel
+                                ? workflow?.canSendNow
+                                  ? gt`Start a turn with this message (${{ shortcut: steerShortcutLabel }})`
+                                  : gt`Send as a steer instead (${{ shortcut: steerShortcutLabel }})`
+                                : workflow?.canSendNow
+                                  ? gt`Start a turn with this message`
+                                  : gt`Send as a steer instead`
+                            }
+                          >
+                            <Button
+                              size="xs"
+                              variant="ghost-muted"
+                              disabled={
+                                item.runId === null ||
+                                busyRunId !== null ||
+                                !canSendRun(item.freshContext, item.stopBlocksPromotion)
+                              }
+                              onClick={() => {
+                                if (item.runId !== null) {
+                                  void sendQueuedMessage(item.runId);
+                                }
+                              }}
+                            >
+                              <CornerUpRightIcon />
+                              {workflow?.canSendNow ? (
+                                <T>Send now</T>
+                              ) : (
+                                <T context="verb, sends the queued message into the running turn">
+                                  Steer
+                                </T>
+                              )}
+                            </Button>
+                          </SharedTooltipTrigger>
+                        ) : null}
+                        <SharedTooltipTrigger
+                          render={
+                            <ComposerBanner.Dismiss
+                              aria-label={gt`Remove queued message`}
+                              disabled={item.runId === null || busyRunId !== null}
+                              onClick={() => {
+                                if (item.runId !== null) void remove(item.runId);
+                              }}
+                            />
+                          }
+                          label={gt`Remove from queue`}
+                        />
                       </>
                     )}
                   </ComposerBanner.Actions>

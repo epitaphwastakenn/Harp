@@ -1,3 +1,5 @@
+import { T, useGT, useMessages } from "gt-react";
+import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import {
   findSearchTokenRanges,
   splitSearchText,
@@ -21,9 +23,11 @@ function HighlightedSearchText(props: { text: string; ranges: ReadonlyArray<Sear
 
 /** Why a row matched when its title does not show it: the field and its match. */
 export function SearchMatchHintLine(props: { hint: SearchMatchHint }) {
+  const gt = useGT();
+  const messages = useMessages();
   return (
     <span className="truncate text-xs text-muted-foreground">
-      {props.hint.label}:{" "}
+      {gt`${{ label: searchMatchHintLabel(props.hint.field, messages) }}:`}{" "}
       <HighlightedSearchText text={props.hint.text} ranges={props.hint.ranges} />
     </span>
   );
@@ -40,7 +44,7 @@ export function ThreadSearchMatchExcerpt(props: {
   return (
     <span className="truncate text-xs text-muted-foreground">
       <span className={isUser ? "text-info-foreground" : "text-success-foreground"}>
-        {isUser ? "You:" : "Agent:"}
+        {isUser ? <T>You:</T> : <T>Agent:</T>}
       </span>{" "}
       <HighlightedSearchText
         text={props.match.snippet}

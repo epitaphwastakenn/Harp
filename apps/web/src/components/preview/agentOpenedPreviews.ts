@@ -2,13 +2,23 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { PreviewSessionSnapshot, ScopedThreadRef } from "@t3tools/contracts";
 
 import { getClientSettings } from "../../hooks/useSettings";
-import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../../previewMiniPlayerStore";
 import {
+  browserMiniPlayerSource,
+  type PreviewMiniPlayerSource,
+  previewMiniPlayerSourceKey,
+  usePreviewMiniPlayerStore,
+} from "../../previewMiniPlayerStore";
+import {
+  previewNavStatus,
   previewStateAtom,
   previewThreadRefsAtom,
   type ThreadPreviewState,
 } from "../../previewStateStore";
-import { useRightPanelStore } from "../../rightPanelStore";
+import {
+  type RightPanelSurface,
+  selectActiveRightPanelSurface,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 
@@ -97,6 +107,53 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
       followPreviewSessions(threadRef, next);
     }
   });
+}
+
+/** Floats a browser panel tab over chat, unless it never navigated. */
+function floatBrowserSurface(
+  threadRef: ScopedThreadRef,
+  tabId: string,
+  state: ThreadPreviewState,
+): void {
+  const snapshot = state.sessions[tabId] ?? null;
+  if (previewNavStatus(snapshot, state.desktopByTabId[tabId] ?? null)._tag === "Idle") return;
+  usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(tabId));
+}
+
+/** The floating source a panel tab would become: its browser, if it has one. */
+export function panelSurfaceMiniPlayerSource(
+  surface: RightPanelSurface | null,
+): PreviewMiniPlayerSource | null {
+  if (surface?.kind === "preview" && surface.resourceId) {
+    return browserMiniPlayerSource(surface.resourceId);
+  }
+  return null;
+}
+
+/** Ends the float of a browser once the open panel shows it again. */
+export function dockFloatingPreviewInPanel(threadRef: ScopedThreadRef): void {
+  const miniPlayer = usePreviewMiniPlayerStore.getState();
+  const floating = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
+  if (!floating) return;
+  const docked = panelSurfaceMiniPlayerSource(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+  );
+  if (docked && previewMiniPlayerSourceKey(docked) === previewMiniPlayerSourceKey(floating)) {
+    miniPlayer.close(threadRef);
+  }
+}
+
+/** Floats a panel's browser as the panel closes, when Auto-show floating preview is on. */
+export function floatPanelSurfaceOnClose(
+  threadRef: ScopedThreadRef,
+  source: PreviewMiniPlayerSource,
+  options: {
+    readonly autoShowFloatingPreview: boolean;
+    readonly previewState: ThreadPreviewState;
+  },
+): void {
+  if (!options.autoShowFloatingPreview) return;
+  floatBrowserSurface(threadRef, source.tabId, options.previewState);
 }
 
 /**

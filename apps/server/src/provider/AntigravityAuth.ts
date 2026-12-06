@@ -21,6 +21,7 @@ import * as AcpErrors from "effect-acp/errors";
 
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
+  antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
   type AntigravityAuthorizationUrl,
 } from "./antigravityAuthSupport.ts";
@@ -46,12 +47,16 @@ const UNREACHABLE_MESSAGE =
 const NOT_LAUNCHED_MESSAGE =
   "Antigravity did not start within 5 minutes. An antivirus may be blocking or slowly scanning it. Choose Diagnostics in provider settings for details.";
 const FORWARDING_FAILED_MESSAGE = "Could not deliver the sign-in response. Start sign-in again.";
+const LOGIN_CODE_FIELD = "code";
 const isSetupError = Schema.is(ProviderSetupError);
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
+const isAcpProcessExitedError = Schema.is(AcpErrors.AcpProcessExitedError);
+const isAcpTransportError = Schema.is(AcpErrors.AcpTransportError);
 
 interface AuthSnapshot {
   readonly ownerSessionId: string | null;
   readonly state: ProviderAuthState;
+  readonly codeLogin?: boolean;
 }
 
 interface AuthFlow {
@@ -62,6 +67,8 @@ interface AuthFlow {
   pending: AntigravityAuthorizationUrl | undefined;
   callbackSent: boolean;
   launched: boolean;
+  codeLogin: boolean;
+  submitCode: ((response: string) => Effect.Effect<void>) | undefined;
   fiber: Fiber.Fiber<void> | undefined;
   forwarding: Fiber.Fiber<void, ProviderSetupError> | undefined;
 }
@@ -77,6 +84,15 @@ export interface AntigravityAuth {
     stop: Effect.Effect<void>,
     task: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E | ProviderSetupError, R | Scope.Scope>;
+  /** A session started outside a flow, so an earlier flow's failure no longer describes sign-in. */
+  readonly onSignedInElsewhere: Effect.Effect<void>;
+}
+
+/** `agy acp --login`: it prints a Google link and reads the code the Antigravity page shows. */
+export interface AntigravityCodeLogin {
+  readonly submit: (response: string) => Effect.Effect<void>;
+  /** Succeeds once the runtime has stored the sign-in. */
+  readonly completed: Effect.Effect<void, ProviderSetupError>;
 }
 
 export type AntigravityAuthRuntime = Pick<
@@ -102,6 +118,14 @@ export interface AntigravityAuthOptions<
   readonly usesBrowser?: boolean;
   /** Names a network cause the user can act on, or nothing when Google looks reachable. */
   readonly diagnoseNetwork?: Effect.Effect<string | undefined>;
+  /** Undefined when the runtime signs in through ACP `authenticate` and T3's browser helper. */
+  readonly codeLogin?: (input: {
+    readonly onAuthorizationUrl: (url: string) => Effect.Effect<void, AcpErrors.AcpError>;
+  }) => Effect.Effect<
+    AntigravityCodeLogin | undefined,
+    AcpErrors.AcpError | ProviderSetupError,
+    Scope.Scope
+  >;
 }
 
 function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): ProviderAuthState {
@@ -159,6 +183,20 @@ function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): str
     if (isSetupError(error.value)) {
       return error.value.detail;
     }
+    // The driver wraps a refused runtime's update instruction in a transport error.
+    if (isAcpTransportError(error.value) && isSetupError(error.value.cause)) {
+      return error.value.cause.detail;
+    }
+    if (isAcpProcessExitedError(error.value)) {
+      const { code, signal } = error.value;
+      const reason =
+        signal !== undefined
+          ? ` after signal ${signal}`
+          : code !== undefined
+            ? ` with code ${code}`
+            : "";
+      return `Antigravity exited unexpectedly${reason}. Start sign-in again.`;
+    }
     if (isAcpRequestError(error.value)) {
       if (error.value.errorMessage.includes("SUBSCRIPTION_REQUIRED")) {
         return "Google requires an eligible Antigravity subscription for this account.";
@@ -213,7 +251,11 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     );
   const publishFlow = (flow: AuthFlow, state: ProviderAuthState) => {
     flow.state = state;
-    return SubscriptionRef.set(snapshot, { ownerSessionId: flow.ownerSessionId, state });
+    return SubscriptionRef.set(snapshot, {
+      ownerSessionId: flow.ownerSessionId,
+      state,
+      codeLogin: flow.codeLogin,
+    });
   };
   const stopOwnedProcesses = Effect.suspend(() =>
     Effect.forEach(
@@ -239,7 +281,9 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             if (operation !== "idle") {
               return yield* setupError(
                 "startProcess",
-                "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
+                operation === "closed"
+                  ? "This Antigravity session belongs to a provider instance that was reconfigured. Send the message again to start a new session."
+                  : "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
               );
             }
             processes.add(owned);
@@ -300,8 +344,8 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
       }),
     );
 
-  const receiveAuthorizationUrl = (flow: AuthFlow, url: string) =>
-    parseAntigravityAuthorizationUrl(url).pipe(
+  const receiveAuthorizationUrl = (flow: AuthFlow, url: string, redirect: "loopback" | "code") =>
+    parseAntigravityAuthorizationUrl(url, redirect).pipe(
       Effect.flatMap((authorization) =>
         lock.withPermits(1)(
           Effect.gen(function* () {
@@ -314,12 +358,15 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               });
             }
             flow.pending = authorization;
+            flow.codeLogin = redirect === "code";
             yield* publishFlow(flow, {
               ...flow.state,
               phase: "waiting",
               authorizationUrl: authorization.authorizationUrl,
               message:
-                "Open the Google sign-in link. If you are remote, paste the redirect URL here.",
+                redirect === "loopback"
+                  ? "Open the Google sign-in link. If you are remote, paste the redirect URL here."
+                  : "Open the Google sign-in link, then paste the code from the Antigravity page here.",
             });
           }),
         ),
@@ -329,11 +376,26 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   const runSignIn = Effect.fn("AntigravityAuth.runSignIn")(
     function* (flow: AuthFlow, stopSessions: Effect.Effect<void, ProviderSetupError>) {
       yield* stopSessions.pipe(Effect.ensuring(stopOwnedProcesses));
+      const signedIn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const login = yield* (
+            options.codeLogin?.({
+              onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url, "code"),
+            }) ?? Effect.undefined
+          );
+          if (login === undefined) return false;
+          flow.submitCode = login.submit;
+          yield* login.completed;
+          return true;
+        }),
+      );
       const startRuntime = Effect.fn("AntigravityAuth.startRuntime")(function* (
         initialized: Deferred.Deferred<void>,
       ) {
         const runtime = yield* options.makeRuntime({
-          onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url),
+          ...(signedIn
+            ? {}
+            : { onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url, "loopback") }),
           onInitialized: Effect.sync(() => {
             flow.launched = true;
           }).pipe(Effect.andThen(Deferred.succeed(initialized, undefined)), Effect.asVoid),
@@ -502,6 +564,8 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               pending: undefined,
               callbackSent: false,
               launched: false,
+              codeLogin: false,
+              submitCode: undefined,
               fiber: undefined,
               forwarding: undefined,
             };
@@ -562,6 +626,43 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
         return yield* setupError("complete", FORWARDING_FAILED_MESSAGE);
       }
       return pending.flow.state;
+    }),
+    respond: Effect.fn("AntigravityAuth.respond")(function* (ownerSessionId, input) {
+      return yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          const flow = yield* requireFlow(ownerSessionId, input.flowId, "respond");
+          if (!flow.pending || !flow.submitCode || flow.callbackSent) {
+            return yield* setupError(
+              "respond",
+              flow.callbackSent
+                ? "The sign-in response was already sent. Wait for Google to finish."
+                : "Wait for the Google sign-in link before you send a code.",
+            );
+          }
+          const response =
+            input.interactionId === flow.id && input.response.type === "credentials"
+              ? antigravityLoginResponse(
+                  flow.pending,
+                  input.response.values[LOGIN_CODE_FIELD] ?? "",
+                )
+              : undefined;
+          if (response === undefined) {
+            return yield* setupError(
+              "respond",
+              "Paste the code from the Antigravity page, or that page's full URL.",
+            );
+          }
+          flow.callbackSent = true;
+          yield* flow.submitCode(response);
+          yield* publishFlow(flow, {
+            ...flow.state,
+            phase: "verifying",
+            authorizationUrl: null,
+            message: "Waiting for Google to finish sign-in.",
+          });
+          return flow.state;
+        }),
+      );
     }),
     cancel: Effect.fn("AntigravityAuth.cancel")(function* (ownerSessionId, flowId) {
       const flow = yield* lock.withPermits(1)(requireFlow(ownerSessionId, flowId, "cancel"));
@@ -654,13 +755,25 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             credentialOwner: "provider" as const,
             interaction:
               state.phase === "waiting" && state.authorizationUrl && state.flowId
-                ? {
-                    type: "browser" as const,
-                    id: state.flowId,
-                    url: state.authorizationUrl,
-                    requiresConsent: false,
-                    acceptsCallback: true,
-                  }
+                ? value.codeLogin
+                  ? {
+                      type: "credentials" as const,
+                      id: state.flowId,
+                      fields: [
+                        {
+                          name: LOGIN_CODE_FIELD,
+                          label: "Code from the Antigravity page",
+                          secret: false,
+                        },
+                      ],
+                    }
+                  : {
+                      type: "browser" as const,
+                      id: state.flowId,
+                      url: state.authorizationUrl,
+                      requiresConsent: false,
+                      acceptsCallback: true,
+                    }
                 : null,
           };
         }),
@@ -684,5 +797,13 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     }),
   );
 
-  return { controller, withProcess };
+  const onSignedInElsewhere = SubscriptionRef.update(snapshot, (value) =>
+    activeFlow === undefined &&
+    operation === "idle" &&
+    (value.state.phase === "failed" || value.state.phase === "cancelled")
+      ? { ownerSessionId: null, state: emptyState }
+      : value,
+  );
+
+  return { controller, withProcess, onSignedInElsewhere };
 });

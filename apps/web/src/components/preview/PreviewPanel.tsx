@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   AuthPreviewOperateScope,
   type PreviewAnnotationPayload,
@@ -33,6 +34,7 @@ export function PreviewPanel({
   onSendAnnotation,
 }: Props) {
   const available = usePreviewAvailable(threadRef.environmentId);
+  const gt = useGT();
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
   if (!canOperatePreview || !available) {
     return (
@@ -41,8 +43,8 @@ export function PreviewPanel({
           <EmptyHeader>
             <EmptyDescription>
               {canOperatePreview
-                ? "Preview is only available in the Harp desktop app."
-                : "This session does not have permission to control browser previews."}
+                ? gt`Preview is only available in the Harp desktop app.`
+                : gt`This session does not have permission to control browser previews.`}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

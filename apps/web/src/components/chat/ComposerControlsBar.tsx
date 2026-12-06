@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
+import { useGT } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { AgentPresetPicker } from "./AgentPresetPicker";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
@@ -53,6 +54,7 @@ export function ComposerControlsBar(props: {
     agentControls,
     attachButton,
   } = props;
+  const gt = useGT();
   const restingBlockDefs = [
     {
       id: "mode",
@@ -111,7 +113,7 @@ export function ComposerControlsBar(props: {
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? "Open provider settings" : "No provider available"}
+      {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
     </ComposerControl>
   ) : (
     <>

@@ -1,31 +1,51 @@
 import type { ClientSettingsPatch, DesktopSnapShotState, SnapShotSound } from "@t3tools/contracts";
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 import {
   captureSetupAccessReady,
   captureSetupMacPermissionsReady,
 } from "./SnapShotSetupDialog.logic";
 
-export function snapShotStatus(state: DesktopSnapShotState | null, enabled: boolean): string {
-  if (!state) return "Checking snapshots…";
-  if (state.mode === "unavailable") return state.message ?? "Not supported on this platform.";
-  if (!enabled) return "Turn this on to set up snapshots.";
-  return snapShotSetupSummary(state, enabled);
+export function snapShotStatus(
+  state: DesktopSnapShotState | null,
+  enabled: boolean,
+  resolve: MessageResolver = m,
+): string {
+  if (!state) return resolve(msg("Checking snapshots…"));
+  if (state.mode === "unavailable")
+    return state.message ?? resolve(msg("Not supported on this platform."));
+  if (!enabled) return resolve(msg("Turn this on to set up snapshots."));
+  return snapShotSetupSummary(state, enabled, resolve);
 }
 
-export function snapShotSetupSummary(state: DesktopSnapShotState, enabled: boolean): string {
-  if (state.message) return "Capture needs attention";
-  if (!enabled) return "Enable capture to continue";
-  if (state.shortcutVerified) return "Ready to capture";
-  if (state.shortcutRegistered) return "Shortcut saved";
-  return "Finish shortcut setup";
+function snapShotSetupSummary(
+  state: DesktopSnapShotState,
+  enabled: boolean,
+  resolve: MessageResolver = m,
+): string {
+  if (state.message) return resolve(msg("Capture needs attention"));
+  if (!enabled) return resolve(msg("Enable capture to continue"));
+  if (state.shortcutVerified) return resolve(msg("Ready to capture"));
+  if (state.shortcutRegistered) return resolve(msg("Shortcut saved"));
+  return resolve(msg("Finish shortcut setup"));
 }
 
-export function snapShotShortcutStatus(state: DesktopSnapShotState | null): string | null {
+export function snapShotShortcutStatus(
+  state: DesktopSnapShotState | null,
+  resolve: MessageResolver = m,
+): string | null {
   if (!state) return null;
-  return state.shortcutRegistered ? "Shortcut saved." : state.shortcutMessage;
+  return state.shortcutRegistered ? resolve(msg("Shortcut saved.")) : state.shortcutMessage;
 }
 
-export function snapShotSetupButtonLabel(state: DesktopSnapShotState | null): string {
-  return state && captureSetupAccessReady(state) ? "Manage capture" : "Continue setup";
+export function snapShotSetupButtonLabel(
+  state: DesktopSnapShotState | null,
+  resolve: MessageResolver = m,
+): string {
+  return state && captureSetupAccessReady(state)
+    ? resolve(msg("Manage capture"))
+    : resolve(msg("Continue setup"));
 }
 
 export function snapShotSetupComplete(
@@ -43,11 +63,14 @@ export function snapShotSetupComplete(
 
 export type SnapShotSoundSelection = SnapShotSound | "off";
 
-export function snapShotUnavailableMessage(hasBridge: boolean): string | undefined {
+export function snapShotUnavailableMessage(
+  hasBridge: boolean,
+  resolve: MessageResolver = m,
+): string | undefined {
   if (hasBridge) return undefined;
   return typeof window !== "undefined" && window.desktopBridge
-    ? "Update the desktop app to use snapshots."
-    : "Only available in the desktop app.";
+    ? resolve(msg("Update the desktop app to use snapshots."))
+    : resolve(msg("Only available in the desktop app."));
 }
 
 export function snapShotSoundPatch(sound: SnapShotSoundSelection): ClientSettingsPatch {

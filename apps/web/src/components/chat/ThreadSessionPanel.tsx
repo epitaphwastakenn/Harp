@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
@@ -89,9 +90,10 @@ function SessionRow(props: {
 }
 
 function ContextWindowRow({ usage }: { readonly usage: ContextWindowSnapshot }) {
+  const locale = useFormattingLocale();
   const percent =
     usage.usedPercentage === null ? null : Math.max(0, Math.min(100, usage.usedPercentage));
-  const used = formatContextWindowTokens(usage.usedTokens);
+  const used = formatContextWindowTokens(usage.usedTokens, locale);
   return (
     <SessionRow
       icon={GaugeIcon}
@@ -100,7 +102,7 @@ function ContextWindowRow({ usage }: { readonly usage: ContextWindowSnapshot }) 
       trailing={
         usage.maxTokens == null
           ? `${used} tokens`
-          : `${used} / ${formatContextWindowTokens(usage.maxTokens)}${
+          : `${used} / ${formatContextWindowTokens(usage.maxTokens, locale)}${
               percent === null ? "" : ` · ${Math.round(percent)}%`
             }`
       }

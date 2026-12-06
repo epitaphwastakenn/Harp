@@ -24,17 +24,6 @@ const crossRepositoryPullRequest: ThreadPullRequestLink = {
 };
 
 describe("resolveThreadReferenceCopyTarget", () => {
-  it("does not copy another reference while the open panel URL is unavailable", () => {
-    expect(
-      resolveThreadReferenceCopyTarget({
-        ...thread,
-        openPanelPullRequestUrl: null,
-        pullRequests: [crossRepositoryPullRequest],
-        linkedPullRequestUrl: "https://github.com/t3/pr/12",
-      }),
-    ).toBeNull();
-  });
-
   it("prefers the open panel pull request over the thread pull request", () => {
     expect(
       resolveThreadReferenceCopyTarget({
@@ -48,32 +37,6 @@ describe("resolveThreadReferenceCopyTarget", () => {
       value: "https://github.com/t3/pr/14",
       successTitle: "PR link copied",
     });
-  });
-
-  it.each([null, "https://github.com/t3/pr/12"])(
-    "copies a native cross-repository link before the fallback URL %s",
-    (linkedPullRequestUrl) => {
-      expect(
-        resolveThreadReferenceCopyTarget({
-          ...thread,
-          pullRequests: [crossRepositoryPullRequest],
-          linkedPullRequestUrl,
-        }),
-      ).toMatchObject({
-        kind: "pull-request",
-        value: crossRepositoryPullRequest.url,
-      });
-    },
-  );
-
-  it("uses the fallback URL when native links are dismissed", () => {
-    expect(
-      resolveThreadReferenceCopyTarget({
-        ...thread,
-        pullRequests: [{ ...crossRepositoryPullRequest, source: "stack-dismissed" }],
-        linkedPullRequestUrl: "https://github.com/t3/pr/12",
-      }),
-    ).toMatchObject({ kind: "pull-request", value: "https://github.com/t3/pr/12" });
   });
 
   it("copies a thread chip that pastes back as the same thread on its machine", () => {
@@ -100,12 +63,5 @@ describe("resolveThreadReferenceCopyTarget", () => {
     expect(target!.value).toBe(
       `[Fix the login flow](t3-context://v1/thread/${pasted!.records[0]!.contextId})`,
     );
-  });
-
-  it("links through the build's hosted app", () => {
-    expect(
-      resolveThreadReferenceCopyTarget({ ...thread, hostedAppUrl: "https://preview.t3.codes" })
-        ?.value,
-    ).toBe("https://preview.t3.codes/threads/env-1/thread-1");
   });
 });

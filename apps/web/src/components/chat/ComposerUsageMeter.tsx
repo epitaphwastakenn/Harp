@@ -1,6 +1,8 @@
 import type { ServerProvider } from "@t3tools/contracts";
-import { composerUsage, formatResetsIn } from "@t3tools/shared/usageLimits";
+import { composerUsage } from "@t3tools/shared/usageLimits";
+import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 import { ArrowUpRightIcon } from "lucide-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -22,6 +24,7 @@ export function ComposerUsageMeter(props: {
   readonly provider: ServerProvider | null;
   readonly model: string | null;
 }) {
+  const m = useMessages();
   const now = Date.parse(`${useNowMinute()}Z`);
   const navigate = useNavigate();
   const usage = composerUsage(props.provider, props.model, now);
@@ -71,7 +74,7 @@ export function ComposerUsageMeter(props: {
             </Button>
           </div>
           {usage.rows.map((row) => {
-            const resetsIn = formatResetsIn(row.window, now);
+            const resetsIn = formatResetsIn(row.window, now, m);
             return (
               <div key={row.window.id} className="flex flex-col gap-1.5">
                 <div className="flex items-baseline justify-between gap-3 text-xs">

@@ -1,6 +1,5 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@t3tools/contracts";
 
 import {
   findExistingAddProject,
@@ -12,6 +11,7 @@ import {
   getDefaultCloneUrl,
   githubIncompleteOwnerRepositoryMessage,
   normalizePastedCloneUrl,
+  resolveAddProjectEnvironment,
   sortAddProjectProviderSources,
 } from "./projects.ts";
 import type { EnvironmentProject } from "../state/models.ts";
@@ -124,7 +124,21 @@ describe("add project shared logic", () => {
     expect(getCloneDirectoryName("/srv/git/repo.git")).toBe("repo");
     expect(getCloneDirectoryName("C:\\src\\repo.git")).toBe("repo");
     expect(getCloneDirectoryName("git@github.com:repo.git")).toBe("repo");
+    expect(getCloneDirectoryName("git@forge.example:team/spec#2026.git")).toBe("spec#2026");
+    expect(getCloneDirectoryName("forge.example:team#1/spec.git")).toBe("spec");
+    expect(getCloneDirectoryName("ssh://git@forge.example/team#1/spec#2026.git")).toBe("spec#2026");
+    expect(
+      getCloneDirectoryName("ssh://git@forge.example:2222/team#1/spec#2026.git?ref=main"),
+    ).toBe("spec#2026");
+    expect(getCloneDirectoryName("ssh://git@forge.example/repos#2026/..")).toBe("");
+    expect(getCloneDirectoryName("ssh://git@forge.example/repos#2026/...git")).toBe("");
+    expect(getCloneDirectoryPath("ssh://git@forge.example/repos#2026/..", true)).toBe("");
     expect(getCloneDirectoryName("  https://github.com/owner/repo.git  ")).toBe("repo");
+    expect(getCloneDirectoryName("/srv/git/firmware#2.git")).toBe("firmware#2");
+    expect(getCloneDirectoryName("~/git/what?.git")).toBe("what?");
+    expect(getCloneDirectoryName("../firmware#2.git")).toBe("firmware#2");
+    expect(getCloneDirectoryName("C:\\src\\firmware#2.git")).toBe("firmware#2");
+    expect(getCloneDirectoryName("github.com:owner/repo.git?ref=main")).toBe("repo");
   });
 
   it("lays clone folders out like ghq only when asked, and only when the URL is safe", () => {
@@ -157,12 +171,6 @@ describe("add project shared logic", () => {
         getCloneDirectoryPath("git@github.com:owner/repo.git", true),
       ),
     ).toBe("C:\\Users\\me\\ghq\\github.com\\owner\\repo");
-  });
-
-  it("keeps a numeric repository name that sits on a path", () => {
-    expect(getCloneDirectoryName("https://github.com/acme/123.git")).toBe("123");
-    expect(getCloneDirectoryName("https://github.com/acme/123")).toBe("123");
-    expect(getCloneDirectoryName("git@github.com:acme/123.git")).toBe("123");
   });
 
   it("resolves a native-picker folder like an in-app clone selection", () => {
@@ -213,5 +221,20 @@ describe("add project shared logic", () => {
     expect(findExistingAddProject({ projects, environmentId: env, path: "/repo" })?.id).toBe(
       "project",
     );
+  });
+});
+
+describe("resolveAddProjectEnvironment", () => {
+  it("does not redirect an explicit unavailable environment to another environment", () => {
+    const offline = {
+      environmentId: EnvironmentId.make("environment-a"),
+      connectionState: "offline" as const,
+    };
+    const connected = {
+      environmentId: EnvironmentId.make("environment-b"),
+      connectionState: "connected" as const,
+    };
+    expect(resolveAddProjectEnvironment([offline, connected], offline.environmentId)).toBeNull();
+    expect(resolveAddProjectEnvironment([offline, connected], null)).toBe(connected);
   });
 });

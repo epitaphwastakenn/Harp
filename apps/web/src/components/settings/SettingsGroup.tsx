@@ -21,7 +21,7 @@ export function SettingsGroup({
         variant === "plain" && "space-y-1",
         variant !== "plain" &&
           divided &&
-          "[&>*+*]:border-t [&>*+*]:border-border/50 [&>[data-slot=settings-row]]:rounded-none",
+          "*:not-first:border-t *:not-first:border-border/50 [&>[data-slot=settings-row]]:rounded-none",
         className,
       )}
     />

@@ -632,7 +632,7 @@ const make = Effect.gen(function* () {
   const readConfigured = settings.getSettings.pipe(
     Effect.map((current): Readonly<Record<string, GlobalMcpServer>> => ({
       ...roblox.managedServers(current),
-      ...current.mcpServers,
+      ...current.globalMcpServers,
     })),
     Effect.catch((cause) =>
       Effect.logWarning("failed to read global MCP settings", { cause }).pipe(

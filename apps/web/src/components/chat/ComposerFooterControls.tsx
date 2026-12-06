@@ -1,6 +1,7 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import { type ComponentProps, memo } from "react";
+import { useGT, useMessages } from "gt-react";
+import { type ComponentProps, memo, use } from "react";
 
 import { Select, SelectItem, SelectPopup, SelectValue } from "../ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -10,17 +11,20 @@ import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerVoiceButton } from "./ComposerVoiceButton";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
-import { runtimeModeConfig } from "./runtimeModeConfig";
+import { resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
+import {
+  RuntimeModeLimitsTargetContext,
+  useProviderRuntimeModeLimits,
+} from "../../state/runtimeModeLimits";
 
-export type RuntimeModeOption = {
-  mode: RuntimeMode;
-  disabledReason?: string;
-} & (typeof runtimeModeConfig)[RuntimeMode];
-const supervisedRuntimeModeOption = {
-  mode: "approval-required" as const,
-  ...runtimeModeConfig["approval-required"],
-};
+export type RuntimeModeOption = ReturnType<typeof resolveRuntimeModeOption>;
+
+function RuntimeModeLimitsRefresh() {
+  useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
+  return null;
+}
+
 export const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
@@ -28,12 +32,14 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   hidden?: boolean;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const size = props.size ?? "sm";
   const composerFloatingLayerProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(props.hidden);
   const runtimeModeOption =
     props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
-    supervisedRuntimeModeOption;
+    resolveRuntimeModeOption("approval-required", messages);
   const RuntimeModeIcon = runtimeModeOption.icon;
   return (
     <Tooltip>
@@ -48,7 +54,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
             <ComposerSelectControl
               data-composer-shortcut="composer.mode"
               size={size}
-              aria-label="Permissions"
+              aria-label={gt`Permissions`}
               data-runtime-mode={runtimeModeOption.mode}
             />
           }
@@ -57,6 +63,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
           <SelectValue data-composer-control-label>{runtimeModeOption.label}</SelectValue>
         </TooltipTrigger>
         <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
+          <RuntimeModeLimitsRefresh />
           {props.runtimeModeOptions.map((option) => {
             const OptionIcon = option.icon;
             return (
@@ -109,6 +116,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   canSteer: boolean;
   alternateShortcutLabel: string | null;
   isSendBusy: boolean;
+  isSendHeld?: boolean;
   sendDisabledReason: string | null;
   isEnvironmentUnavailable: boolean;
   hasSendableContent: boolean;
@@ -143,6 +151,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         canSteer={props.canSteer}
         alternateShortcutLabel={props.alternateShortcutLabel}
         isSendBusy={props.isSendBusy}
+        isSendHeld={props.isSendHeld ?? false}
         sendDisabledReason={props.sendDisabledReason}
         isEnvironmentUnavailable={props.isEnvironmentUnavailable}
         isPreparingWorktree={props.isPreparingWorktree}

@@ -10,6 +10,33 @@ each version's section as that release's notes. Newest version first:
 - **Title** — description   (under New, titled items show as cards)
 -->
 
+## 2.24.0 · 2026-12-06
+
+> Harp catches up with five thousand changes from T3 Code: a faster app, hundreds of fixes, and new ways to work with threads, projects and files.
+
+### New
+
+- **Move a thread to another project** — Move a thread's workspace to another project from its menu. Harp also offers to recover a thread whose folder went missing.
+- **Projects with several repositories** — One project can cover several repositories, and you can reference another project as a folder from the composer.
+- **Draw on images** — Before sending an image, draw on it and add arrows and text to point at what you mean.
+- **Save files** — Save or download files from chat and the files panel, preview Markdown files rendered, open password-protected documents, and copy a chat table as text, HTML or an image.
+- **Low disk and memory warnings** — The sidebar warns when the machine is short on disk or memory, and agents are told when it is overloaded.
+- **Grok Build** — The Cursor provider is now Grok Build, following T3 Code. Existing threads, settings and sign-in carry over. The old separate Grok provider is gone; choose Grok Build instead.
+
+### Improved
+
+- **Faster everywhere** — Typing, scrolling, streaming and switching threads re-render less, the server reads less history to start, stop and sync threads, idle provider sessions are released after 2 minutes, and the Usage tab loads much faster.
+- **Antigravity** — Harp now uses the `agy` CLI the way T3 Code does: sign-in with a code, managed updates and runtime modes. Harp's model families with the effort slider, the slow-turn notice and the restart after 3 minutes stay.
+- **New settings** — Confirm before closing a terminal, choose where subagents and side chats open, and set the HTML preview width apart from the chat width.
+- **Startup** — The splash shows progress while the database upgrades, and a crashed window reloads itself.
+- **Translations** — More of the app is translated in all 10 languages.
+
+### Fixed
+
+- **Finished background work** — Background work no longer stays marked as running after a provider session ends.
+- **Delete from the command palette** — Deleting a thread from the command palette works when delete confirmation is on.
+- Hundreds of fixes from T3 Code across providers, the composer, diffs, the terminal and the desktop app.
+
 ## 2.23.0 · 2026-12-04
 
 > Agents can now press buttons and type in other plugins' panels in Studio, once you allow each panel.

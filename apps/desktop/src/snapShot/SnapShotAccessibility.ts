@@ -11,6 +11,7 @@ import {
   accessibleWindowText,
   compactAccessibilityTree,
   findAccessibleWindow,
+  MAX_ACCESSIBILITY_TREE_DEPTH,
 } from "./snapShot.ts";
 
 const ACCESSIBILITY_TIMEOUT_MS = 3_000;
@@ -130,7 +131,7 @@ async function readCapturedWindowAccessibility(
   }
   const accessibleBounds = window.bounds;
   const flatRead = window
-    .tree()
+    .tree(MAX_ACCESSIBILITY_TREE_DEPTH)
     .then((tree) => {
       progress.accessibleText =
         accessibleWindowText(tree, SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS) || undefined;

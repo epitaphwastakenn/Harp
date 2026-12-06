@@ -1,7 +1,8 @@
 # Working with threads
 
 Use a new thread for a separate task. Choose **New worktree** when its code changes
-need a separate branch and working directory.
+need a separate branch and working directory. Threads sharing a checkout share its branch, so Harp
+blocks branch switches while one is running.
 
 ## Start a thread
 
@@ -28,7 +29,8 @@ of its first message, and a short id, like
 `2026-09-25-convert-these-pngs-to-webp-a1b2c3d4`. Deleting a thread keeps its
 folder, so the files the agent wrote stay until you delete them. Branch, worktree, and diff controls stay hidden because
 these folders are not Git repositories. This is unavailable when the data
-directory itself sits inside a Git checkout.
+directory itself sits inside a Git checkout. Choose **Turn into project** from the thread menu to
+promote the folder into a real project in place, then **Initialize Git** if needed.
 
 ### Start in the background
 
@@ -37,14 +39,37 @@ on Windows and Linux to start a new thread and immediately open another draft. T
 next draft keeps the workspace mode and base branch you selected. With **New
 worktree**, each background submission creates its own worktree.
 
+Press the same shortcut in an existing idle thread to send and open the next thread in the list.
+After the last thread, it opens a new thread. If your send shortcut already requires
+`Cmd/Ctrl+Enter`, add `Shift`.
+
 To send the same prompt to several models on web or desktop, **Shift-click** models
 in a new thread's model picker to add or remove them. A regular click returns to a
 single model. Choose a base branch and send. Each selection starts a separate thread
 and worktree while you stay in the new thread composer. This requires a Git project.
 
+## Move a thread on the same machine
+
+Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its
+conversation and link. The next message runs in the destination project folder. Files stay in the
+folder where you left them.
+
+If a turn fails because its workspace folder is missing, Harp pauses sending and shows recovery
+options at the end of the conversation. If you restore the folder yourself, use **Check again** to
+re-enable sending.
+
+- **Change project folder** opens the folder picker on the thread's machine. Threads that use the
+  project folder pick up the new path. For a thread in a missing worktree, **Choose folder** changes
+  that thread's workspace.
+- **Continue without project** moves only this thread to an empty folder managed by Harp. Use
+  **Move to project…** when you want to attach it to a project again.
+
 ## Pin and reorder threads
 
 Pin a thread from its menu to keep it above your active work.
+
+Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and
+click or drag the handle to bring it back.
 
 On web and desktop, unpinning, settling, snoozing, and archiving a thread each show
 a notification with **Undo** for five seconds. Undo restores the thread's previous
@@ -149,7 +174,7 @@ terminals that wait at an idle prompt, and keeps their output. A terminal that
 runs a command, such as a dev server, stays open unless its action has **Stop this action
 when the thread settles** enabled in Settings > Projects > Actions. You can also set
 `"stopOnSettle": true` on a `t3.json` action and import it there. Start the command through
-that action so T3 can stop its terminal and child processes. Commands started through an
+that action so Harp can stop its terminal and child processes. Commands started through an
 agent's own shell tools are managed by the provider.
 
 To reclaim disk space from settled work, turn on **Run in the thread's worktree when the
@@ -179,6 +204,9 @@ choose **Auto-settle behavior**, and pick **Never**. The current option is check
 **Follow settings** to return to the rules in **Settings → Threads**. While those rules are off,
 a thread on **Follow settings** does not settle automatically either. Manual settle, snooze, and
 archive still work while it is set to **Never**.
+
+Settling or snoozing while offline queues the change locally (**Pending** / **Waiting to sync**) and
+syncs it on reconnect; remote changes take precedence if the thread changed in the meantime.
 
 Change these rules in **Settings → General**.
 They continue to run when your apps are closed. Choose an environment at the
@@ -253,6 +281,20 @@ Expand a tool call in the conversation to see its full command and output.
 Summaries shorten shell wrappers and can still describe the latest call after it
 finishes; the call's own result shows its status.
 
+The thread details card lists local servers started by the thread's terminals or Claude agent with
+their ports. Click one to open it in the browser panel, or **Stop** to end it (macOS and Linux
+only). Right-click the card or open **Settings → Appearance → Thread details** to show or hide rows.
+
+## Open a thread beside the one you are in
+
+Subagents and side chats open as a tab in the right panel by default so your main thread stays
+visible.
+
+![The right panel, highlighted, open beside a thread. Its + button opens a new tab](./images/right-panel.webp)
+
+- Hold `Cmd`/`Ctrl` while clicking (or middle-click) to open in the main view instead.
+- From a right-panel tab, choose **Open in main view** to promote it.
+
 ## Side chats
 
 A side chat lets you ask a question about a thread without adding to it. It starts
@@ -268,19 +310,20 @@ model, and reasoning level shown in the thread's composer, including for its fir
 reply. Change them for an individual side chat in its composer. Later changes to the
 parent do not change existing side chats.
 
-To use what you learned, choose **Bring back**. The thread gets the side chat with
-your next message there. Bring back is available while the thread is idle.
+To use what you learned, choose **Add to chat** in the side chat, or `@`-mention its title in the
+parent composer (external OpenCode servers cannot read it).
 
 Closing a side chat you never sent a message in deletes it. To delete one you used,
-choose **Delete** at the top of the side chat. Deleting a thread also deletes its
-side chats.
+choose **Delete** at the top of the side chat. Deleting or archiving a thread also deletes or
+archives its side chats.
 
 ## Snooze until later
 
 Choose **Snooze → Custom…** from a thread's menu to pick a date and time in your
 local time zone, or a duration in minutes, hours, or days. Durations start when
 you confirm; one day means 24 hours. On web and desktop, you can also snooze
-several selected threads together. Choose **Wake thread** to bring a thread back early.
+several selected threads together. **Snooze → Indefinitely** keeps a thread snoozed until you wake
+it. Choose **Wake thread** to bring a thread back early.
 
 A snoozed thread keeps working and stays hidden until its wake time, even while
 its agent wakes itself for background work. It comes back early for an approval,

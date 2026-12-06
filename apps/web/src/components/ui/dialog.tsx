@@ -1,9 +1,19 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useRender } from "@base-ui/react/use-render";
+import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
-import { type ComponentProps, createContext, type ReactNode, use, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type CSSProperties,
+  createContext,
+  type ReactNode,
+  use,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "~/lib/utils";
-import { Button, type ButtonVariant } from "~/components/ui/button";
+import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
+import { Button, type ButtonSize, type ButtonVariant } from "~/components/ui/button";
 import {
   DIALOG_BACKDROP_CLASS,
   DIALOG_MEDIA_BACKDROP_CLASS,
@@ -108,16 +118,21 @@ function DialogPopup({
   className,
   children,
   showCloseButton,
+  closeButtonSize = "icon",
   bottomStickOnMobile = true,
   variant = "default",
   size,
+  mediaControlsPlacement = "outside",
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean;
+  closeButtonSize?: ButtonSize;
   bottomStickOnMobile?: boolean;
   variant?: "default" | "media";
   size?: keyof typeof dialogPopupSizes;
+  mediaControlsPlacement?: "inside" | "outside";
 }) {
+  const gt = useGT();
   const { popupRef, initialFocus } = useDialogActionInitialFocus();
   const popup = useRender({
     ref: popupRef,
@@ -139,13 +154,13 @@ function DialogPopup({
         {children}
         {showCloseButton !== false && (
           <DialogPrimitive.Close
-            aria-label="Close"
+            aria-label={gt({ context: "button, closes the dialog" })`Close`}
             className={cn(
               "absolute end-2 top-2",
               showCloseButton === undefined &&
                 "in-[[data-slot=dialog-popup]:has([data-slot=dialog-footer])]:hidden",
             )}
-            render={<Button size="icon" variant="ghost" />}
+            render={<Button size={closeButtonSize} variant="ghost" />}
           >
             <XIcon />
           </DialogPrimitive.Close>
@@ -153,6 +168,8 @@ function DialogPopup({
       </DialogPrimitive.Popup>
     ),
   });
+  // macOS has no CSS window-controls overlay, so use the platform titlebar height.
+  const nativeTitlebarHeight = useNativeTitlebarHeight();
   return (
     <DialogPortal>
       {/* Media opens from inside other overlays (a composer chip, a popover), so it sits above them. */}
@@ -161,8 +178,16 @@ function DialogPopup({
         className={cn(
           bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
           variant === "media" &&
-            "z-[60] grid-rows-1 place-items-center px-4 pb-6 pt-[calc(var(--native-titlebar-height,0px)+1.5rem)]",
+            "z-[60] grid-rows-1 place-items-center px-4 max-[8rem]:px-0 pb-6 pt-[calc(var(--media-dialog-titlebar-height,0px)+1.5rem)] [-webkit-app-region:no-drag]",
+          variant === "media" &&
+            mediaControlsPlacement === "inside" &&
+            "pt-[min(calc(var(--media-dialog-titlebar-height,0px)+1.5rem),50dvh)]",
         )}
+        style={
+          variant === "media"
+            ? ({ "--media-dialog-titlebar-height": `${nativeTitlebarHeight}px` } as CSSProperties)
+            : undefined
+        }
       >
         {popup}
       </DialogViewport>
@@ -191,11 +216,15 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
+function DialogFooter({
+  className,
+  variant: _variant,
+  ...props
+}: React.ComponentProps<"div"> & { variant?: "default" | "bare" }) {
   return (
     <div
       className={cn(
-        "flex flex-col-reverse gap-2 px-6 pt-3 pb-6 sm:flex-row sm:justify-end",
+        "flex flex-col-reverse gap-2 px-6 pt-3 pb-6 sm:flex-row sm:flex-wrap sm:justify-end",
         className,
       )}
       data-slot="dialog-footer"

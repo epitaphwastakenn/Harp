@@ -1,57 +1,43 @@
 # Prompt links
 
-A prompt link opens Harp with a prompt ready to send. Use one to share a prompt, or to put a
-one-click fix in a pull request comment.
+A prompt link opens Harp with a prefilled draft—useful for sharing prompts or adding one-click fixes in pull request comments.
 
-A link never runs anything. It opens a draft. You read the prompt, then press Send. A link cannot
-change your permission mode, branch, or worktree. Your own defaults apply.
+Links **never** auto-send or change your permission mode, branch, or worktree. They only open a draft for you to review and send.
 
-## Write a link
+## Create a link
 
-Links use Harp's `t3code://` scheme, so they open the desktop app (development builds use
-`t3code-dev://`). Write one by hand:
+- **From the composer**: Open the command palette and choose **Copy prompt link** (or **Copy prompt link with repo and model** in a project on GitHub).
+- **From a sent message**: Click **Copy prompt link**.
+- **By hand** with Harp's `t3code://` scheme, which opens the desktop app (development builds use `t3code-dev://`). URL-encode the prompt, e.g. with `encodeURIComponent`:
 
-```
+```text
 t3code://new?prompt=Rate%20my%20swearing
 t3code://new?prompt=Fix%20the%20build&repo=owner/name&provider=codex&model=gpt-5.5
 t3code://new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 ```
 
-| Parameter  | Meaning                                                                       |
-| ---------- | ----------------------------------------------------------------------------- |
-| `prompt`   | The prompt. Required, except on pull request links. At most 8,000 characters. |
-| `repo`     | A GitHub repository, as `owner/name` or its URL.                              |
-| `provider` | A provider such as `codex` or `claude`.                                       |
-| `model`    | A model of that provider, by its id or name.                                  |
-| `pr`       | A GitHub pull request, as `owner/name/123` or its URL.                        |
+| Parameter  | Description                                                       |
+| ---------- | ----------------------------------------------------------------- |
+| `prompt`   | Draft text (up to 8,000 characters). Required unless `pr` is set. |
+| `repo`     | Repository: `owner/name` on GitHub, or a repository URL.          |
+| `provider` | Provider ID (e.g. `codex`, `claude`).                             |
+| `model`    | Model ID or name for that provider.                               |
+| `pr`       | Pull request: `owner/name/123` on GitHub, or a pull request URL.  |
 
-Encode the prompt for a URL. In JavaScript, use `encodeURIComponent`.
+## How links open
 
-## Open a link
+Open the link from a browser, a terminal, or any other app. Harp opens it as a draft.
 
-Open the link from a browser, a terminal, or any other app. Harp opens as a draft.
+- **No `repo`**: Opens a no-project draft on your last-used machine.
+- **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).
+- **`provider` / `model`**: Applied if configured; otherwise falls back to your default with a notice.
+- **`pr`**: Opens the thread linked to that PR, or prepares a new worktree draft on the PR branch after you confirm checkout.
+- **Thread prompt link** (`t3code://threads/<environment>/<thread>?prompt=…`): Prefills that thread's composer (asks before overwriting an existing draft).
 
-- **No `repo`**: the draft opens without a project, on the machine you used last.
-- **`repo`**: the draft opens in your most recently used project for that repository. A fork
-  counts only for its own owner. When you do not have the repository, choose **Clone** or **Use
-  without project**.
-- **`provider` and `model`**: used when you have that provider set up. Otherwise your default
-  model is used, and Harp tells you.
-- **`pr`**: opens the thread linked to that pull request on any connected machine, with the prompt
-  in its composer. When no thread is linked, the draft goes on the pull request branch in a new
-  worktree. Harp checks the code out only after you confirm, because the checkout runs your
-  setup script on it.
+`repo` and `pr` URLs work for GitHub. Links to other hosts are refused.
 
-A thread link with a prompt, such as `t3code://threads/<environment>/<thread>?prompt=…`,
-puts the prompt in that thread's composer. If you already typed a draft there, Harp asks
-before it replaces it.
-
-Harp removes characters you cannot see, such as zero-width and hidden tag characters, because
-they can hide instructions for the agent. When a prompt had them, Harp warns you that it may be
-malicious.
+Harp strips invisible characters (such as zero-width and hidden tag characters) and warns you if a prompt contained them.
 
 ## Share a thread
 
-**Copy thread** copies a link to the thread. Paste it anywhere, such as Slack, a GitHub comment,
-or your notes. Opening it asks where to open it, like a prompt link, then opens the thread. Only someone connected to the machine that runs the thread can see it. In Harp,
-a thread link in a message opens the thread in the app.
+**Copy thread** copies a link that opens the thread in Harp and pastes into any composer as a thread chip. Only someone connected to the machine running that thread can view it.

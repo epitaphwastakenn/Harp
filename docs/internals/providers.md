@@ -59,8 +59,7 @@ and removal must respect those leases instead of replacing executables under a r
 ## Setup must not happen as a health-check side effect
 
 Opening a provider session can start MCP servers, run hooks, or launch a login browser.
-[Grok probes](../../packages/provider-grok/src/server/status.ts) avoid authentication and
-session creation for this reason. Antigravity likewise reserves authenticated catalog sessions for
+Antigravity reserves authenticated catalog sessions for
 explicit setup or model refresh; background checks use initialization only.
 
 [Antigravity sign-in](../../apps/server/src/provider/AntigravityAuth.ts) belongs to the initiating
@@ -145,7 +144,7 @@ not count. Claude's SDK mode emits no goal events; its adapter reads goal state 
 synthetic command output and Stop hook feedback in the transcript.
 
 Capabilities must describe what the provider can actually do. Antigravity can capture workspace
-checkpoints but cannot roll back its conversation. The [checkpoint boundary](./overview.md#turn-completion-and-checkpoints)
+checkpoints but cannot roll back its conversation. The [checkpoint boundary](./01_architecture.md#turn-completion-and-checkpoints)
 therefore rejects revert before touching files. Native permission and question option IDs must
 also survive normalization; a display label is not necessarily a valid reply.
 
@@ -177,5 +176,4 @@ Codex resumes with metadata-only reads when it needs a thread's identity and upd
 initialization capabilities opt out of `turn/diff/updated`: Harp derives diffs from checkpoints.
 The logger filters those notifications before traversal when an older provider still sends them.
 
-Model classification has its own [manifest constraints](./model-manifest.md). Assistant-reference
-handling is documented under [citations](./assistant-citations.md).
+Model classification has its own [manifest constraints](./03_providers.md#model-manifest).

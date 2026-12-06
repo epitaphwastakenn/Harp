@@ -1,4 +1,5 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { T, useGT } from "gt-react";
 import { BlocksIcon, MessageSquareDashedIcon, PlusIcon } from "lucide-react";
 
 import { openCommandPalette } from "../commandPaletteBus";
@@ -15,7 +16,8 @@ import { RouteInset } from "./RouteInset";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 export function NoProjectsHero() {
-  const contentArea = workspaceAreaProps("home", 1, "Home");
+  const gt = useGT();
+  const contentArea = workspaceAreaProps("home", 1, gt`Home`);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
   const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
@@ -43,13 +45,15 @@ export function NoProjectsHero() {
           <div className="w-full max-w-lg px-8 py-12">
             <EmptyHeader className="max-w-none">
               <HarpMascot scene="sleeping" className="mb-6 h-20 w-auto" />
-              <EmptyTitle>What should we work on?</EmptyTitle>
+              <EmptyTitle>
+                <T>What should we work on?</T>
+              </EmptyTitle>
               <EmptyDescription>
                 {scratchTargetEnvironmentId === null
-                  ? "Add a project to start your first thread."
+                  ? gt`Add a project to start your first thread.`
                   : openPlace !== undefined
-                    ? `${openPlace} is open in Roblox Studio. Start working in it, or add a project folder.`
-                    : (studioNote?.text ?? "Add a project, or start without one.")}
+                    ? gt`${{ place: openPlace }} is open in Roblox Studio. Start working in it, or add a project folder.`
+                    : (studioNote?.text ?? gt`Add a project, or start without one.`)}
               </EmptyDescription>
               <div className="mt-6 flex justify-center gap-2">
                 {scratchTargetEnvironmentId !== null && openPlace !== undefined ? (
@@ -58,7 +62,7 @@ export function NoProjectsHero() {
                     onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
                   >
                     <BlocksIcon className="size-4" />
-                    Work in Studio
+                    <T>Work in Studio</T>
                   </Button>
                 ) : null}
                 <Button
@@ -67,7 +71,7 @@ export function NoProjectsHero() {
                   onClick={() => openCommandPalette({ open: "add-project" })}
                 >
                   <PlusIcon className="size-4" />
-                  Add project
+                  <T>Add project</T>
                 </Button>
                 {scratchTargetEnvironmentId === null || openPlace !== undefined ? null : (
                   <Button
@@ -76,7 +80,7 @@ export function NoProjectsHero() {
                     onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
                   >
                     <MessageSquareDashedIcon className="size-4" />
-                    Start without a project
+                    <T>Start without a project</T>
                   </Button>
                 )}
               </div>

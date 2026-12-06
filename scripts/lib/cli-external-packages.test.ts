@@ -43,10 +43,6 @@ describe("shouldBundleCliDependency", () => {
       assert.strictEqual(shouldBundleCliDependency(id), false, id);
     }
   });
-
-  it("treats prefix-matched siblings as external", () => {
-    assert.strictEqual(shouldBundleCliDependency("node-gyp-build-optional-packages"), false);
-  });
 });
 
 it.layer(NodeServices.layer)("external package dependency closure", (it) => {
@@ -183,33 +179,6 @@ var x = 1;
 
     assert.deepStrictEqual(result.inlined, ["node-addon-api", "node-gyp-build-optional-packages"]);
     assert.strictEqual(result.regionCount, 2);
-  });
-
-  it("reports the packages that were inlined, not just the violations", () => {
-    const source =
-      region("../../node_modules/.pnpm/effect@4.0.0/node_modules/effect/dist/index.js") +
-      region("../../node_modules/.pnpm/yaml@2.4.0/node_modules/yaml/dist/index.js") +
-      region("../../src/server/main.ts");
-    const result = findInlinedExternalPackages(source);
-
-    assert.deepStrictEqual(result.inlinedPackages, ["effect", "yaml"]);
-    assert.deepStrictEqual(result.inlined, []);
-  });
-
-  it("reads a minified bundle's modules from its source map", () => {
-    const sourceMap = JSON.stringify({
-      version: 3,
-      sources: [
-        "../../../node_modules/.pnpm/effect@4.0.5/node_modules/effect/dist/Effect.js",
-        "../../../node_modules/.pnpm/node-addon-api@7.1.1/node_modules/node-addon-api/index.js",
-        "../src/bin.ts",
-      ],
-    });
-    const result = findInlinedExternalPackages("var a=1;", sourceMap);
-
-    assert.strictEqual(result.regionCount, 3);
-    assert.deepStrictEqual(result.inlinedPackages, ["effect", "node-addon-api"]);
-    assert.deepStrictEqual(result.inlined, ["node-addon-api"]);
   });
 
   it("reads the plain `// <path>` markers newer Rolldown emits", () => {

@@ -16,7 +16,7 @@ settles; watch the repository to hear about it.
 ## Building from source
 
 See [Run from source](README.md#run-from-source) in the README and
-[docs/internals/overview.md](docs/internals/overview.md).
+[docs/internals/01_architecture.md](docs/internals/01_architecture.md).
 
 ## Upstream
 

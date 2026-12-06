@@ -402,7 +402,7 @@ const decodePendingMetadata = Schema.decodeUnknownEffect(
   Schema.fromJsonString(DesktopPendingSnapShot),
 );
 
-import { SnapShotTransition, snapShotAnimationDisplayBounds } from "./SnapShotTransition.ts";
+import { SnapShotTransition } from "./SnapShotTransition.ts";
 const layerTest = (
   platform: NodeJS.Platform,
   fileSystemOverrides: Parameters<typeof FileSystem.layerNoop>[0] = {},
@@ -928,28 +928,6 @@ it.effect("captures and reads Windows windows in physical pixels on a scaled dis
         screenToDipRectMock.mockImplementation((_window, bounds) => bounds);
       }),
     ),
-  );
-});
-
-it("covers straddling captures and intervening monitors without spanning unrelated displays", () => {
-  const displays = [
-    { bounds: { x: -1_920, y: 0, width: 1_920, height: 1_080 } },
-    { bounds: { x: 0, y: 0, width: 1_440, height: 900 } },
-    { bounds: { x: 1_440, y: 0, width: 1_280, height: 720 } },
-    { bounds: { x: 0, y: -1_080, width: 1_920, height: 1_080 } },
-  ];
-  const source = { x: -200, y: 100, width: 800, height: 600 };
-  assert.deepEqual(
-    snapShotAnimationDisplayBounds(displays, source, source),
-    displays.slice(0, 2).map((display) => display.bounds),
-  );
-  assert.deepEqual(
-    snapShotAnimationDisplayBounds(
-      displays,
-      { x: -1_800, y: 100, width: 800, height: 600 },
-      { x: 1_600, y: 200, width: 200, height: 112 },
-    ),
-    displays.slice(0, 3).map((display) => display.bounds),
   );
 });
 

@@ -11,9 +11,12 @@ import {
   cancelPreviewSessionClose,
   reconcilePreviewServerSessions,
   resetPreviewStateForTests,
+  type ThreadPreviewState,
 } from "../../previewStateStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import {
+  dockFloatingPreviewInPanel,
+  floatPanelSurfaceOnClose,
   followPreviewSessions,
   revealServerTabs,
   startAgentOpenedPreviews,
@@ -33,6 +36,61 @@ function setup() {
 }
 
 const miniPlayerSource = () => usePreviewMiniPlayerStore.getState().byThreadKey[threadKey]?.source;
+
+describe("floatPanelSurfaceOnClose", () => {
+  const browser = browserMiniPlayerSource("tab_panel");
+  const previewState = {
+    ...previewStateTesting.EMPTY_THREAD_PREVIEW_STATE,
+    sessions: {
+      tab_panel: {
+        threadId: "thread-1",
+        tabId: "tab_panel",
+        navStatus: { _tag: "Loading", url: "http://localhost:5173/", title: "" },
+        canGoBack: false,
+        canGoForward: false,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    },
+  } satisfies ThreadPreviewState;
+
+  it.each([
+    { name: "floats a browser", source: browser, autoShow: true, before: null, after: browser },
+    {
+      name: "floats no browser with Auto-show off",
+      source: browser,
+      autoShow: false,
+      before: null,
+      after: undefined,
+    },
+  ])("$name", ({ source, autoShow, before, after }) => {
+    setup();
+    if (before) usePreviewMiniPlayerStore.getState().open(ref, before);
+    floatPanelSurfaceOnClose(ref, source, {
+      autoShowFloatingPreview: autoShow,
+      previewState,
+    });
+    expect(miniPlayerSource()).toEqual(after);
+  });
+});
+
+describe("dockFloatingPreviewInPanel", () => {
+  it("ends the float when the reopened panel shows that browser, and keeps other floats", () => {
+    setup();
+    useRightPanelStore.getState().openBrowser(ref, "tab_panel");
+    useRightPanelStore.getState().close(ref);
+    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab_panel"));
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_panel"));
+
+    useRightPanelStore.getState().toggleVisibility(ref);
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toBeUndefined();
+
+    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab_other"));
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_other"));
+  });
+});
 
 describe("revealServerTabs", () => {
   const tab = (tabId: string, force?: boolean): PreviewSessionSnapshot => ({
@@ -57,26 +115,6 @@ describe("revealServerTabs", () => {
     expect(floatingTabId()).toBeNull();
     revealServerTabs(ref, [tab("tab_forced", true)], { autoShowFloatingPreview: false });
     expect(floatingTabId()).toBe("tab_forced");
-  });
-
-  it("focuses a tab already in the panel instead of floating it when forced", () => {
-    setup();
-    useRightPanelStore.getState().openBrowser(ref, "tab_a");
-    const browserSurfaceId = useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId;
-    useRightPanelStore.getState().open(ref, "diff");
-
-    revealServerTabs(ref, [tab("tab_a", false)], { autoShowFloatingPreview: true });
-    expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).not.toBe(
-      browserSurfaceId,
-    );
-    const userActionRevision = useRightPanelStore.getState().getUserActionRevision(ref);
-    revealServerTabs(ref, [tab("tab_a", true)], { autoShowFloatingPreview: true });
-    expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
-      browserSurfaceId,
-    );
-    expect(floatingTabId()).toBeNull();
-    // A user action moves keyboard focus into the panel; an agent reveal must not.
-    expect(useRightPanelStore.getState().getUserActionRevision(ref)).toBe(userActionRevision);
   });
 });
 

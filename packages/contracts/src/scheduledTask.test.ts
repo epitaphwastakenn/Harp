@@ -1,28 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import {
-  MIN_SCHEDULED_TASK_INTERVAL_MS,
-  ScheduledTaskSchedule,
-  ScheduledTaskUpsertSchedule,
-} from "./scheduledTask.ts";
+import { ScheduledTaskSchedule, ScheduledTaskUpsertSchedule } from "./scheduledTask.ts";
 
 const decodeSchedule = Schema.decodeUnknownSync(ScheduledTaskSchedule);
 const decodeUpsertSchedule = Schema.decodeUnknownSync(ScheduledTaskUpsertSchedule);
 
 describe("ScheduledTaskSchedule", () => {
-  it("keeps legacy sub-minute persisted schedules readable", () => {
-    expect(
-      decodeSchedule({
-        type: "interval",
-        everyMs: MIN_SCHEDULED_TASK_INTERVAL_MS - 1,
-      }),
-    ).toEqual({
-      type: "interval",
-      everyMs: MIN_SCHEDULED_TASK_INTERVAL_MS - 1,
-    });
-  });
-
   it("accepts a one-time run only with an offset", () => {
     for (const runAt of ["2026-11-03T09:00Z", "2026-11-03T09:00:00.000-08:00"]) {
       expect(decodeUpsertSchedule({ type: "once", runAt })).toEqual({ type: "once", runAt });

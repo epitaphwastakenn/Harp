@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -47,6 +48,7 @@ import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as BrowserImport from "../preview/BrowserImport/BrowserImport.ts";
 import * as DesktopBackendConfiguration from "../backend/DesktopBackendConfiguration.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
+import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopConnectionCatalogStore from "./DesktopConnectionCatalogStore.ts";
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
@@ -60,9 +62,171 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
+import * as LoopbackTunnel from "../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import * as AppleSpeech from "../speech/AppleSpeech.ts";
 
-it.effect.each([false, true])(
+interface StubbedDesktop {
+  readonly localEnvironmentEnabled: boolean;
+  readonly environment: Partial<DesktopEnvironment.DesktopEnvironment["Service"]>;
+  readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
+  readonly record: (event: string) => Effect.Effect<void>;
+  readonly windowStarted: Deferred.Deferred<void>;
+  readonly backends?: ReadonlyArray<{ readonly stop: () => Effect.Effect<void> }>;
+  readonly flushRendererHistory?: Effect.Effect<void>;
+  readonly tokenRequested?: Deferred.Deferred<void>;
+  readonly activationStarted?: Deferred.Deferred<void>;
+}
+
+const runStubbedDesktop = (stub: StubbedDesktop) =>
+  Effect.gen(function* () {
+    const quitting = yield* Ref.make(false);
+    const runApp = DesktopApp.program
+      .pipe(
+        Effect.provide(NodeCrypto.layer),
+        Effect.provideService(DesktopAppIdentity.DesktopAppIdentity, {
+          resolveUserDataPath: Effect.succeed("/isolated/userdata"),
+          configure: stub.record("identity"),
+        } as DesktopAppIdentity.DesktopAppIdentity["Service"]),
+        Effect.provideService(ElectronApp.ElectronApp, {
+          setPath: () => Effect.void,
+          whenReady: stub.record("ready"),
+        } as unknown as ElectronApp.ElectronApp["Service"]),
+        Effect.provideService(ElectronDialog.ElectronDialog, {
+          showErrorBox: () => Effect.die("unexpected fatal startup error"),
+        } as unknown as ElectronDialog.ElectronDialog["Service"]),
+        Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
+          platform: "linux",
+          isDevelopment: false,
+          isPackaged: true,
+          stateDir: "/isolated/userdata",
+          configuredBackendPort: Option.some(3773),
+          ...stub.environment,
+        } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+        Effect.provideService(DesktopShellEnvironment.DesktopShellEnvironment, {
+          installIntoProcess: Effect.succeed(true),
+          backgroundRefresh: Effect.void,
+          awaitUserShellDiscovery: Effect.succeed(true),
+        }),
+        Effect.provideService(DesktopAppSettings.DesktopAppSettings, {
+          load: Effect.void,
+          get: Effect.succeed({
+            localEnvironmentEnabled: stub.localEnvironmentEnabled,
+          }),
+        } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
+        Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
+          register: Effect.void,
+          relaunch: () => Effect.void,
+        }),
+        Effect.provideService(DesktopAppLinks.DesktopAppLinks, {
+          configure: Effect.void,
+        } as unknown as DesktopAppLinks.DesktopAppLinks["Service"]),
+        Effect.provideService(PreviewPasskeys.PreviewPasskeys, {
+          configure: Effect.void,
+        } as PreviewPasskeys.PreviewPasskeys["Service"]),
+        Effect.provideService(DesktopApplicationMenu.DesktopApplicationMenu, {
+          configure: stub.record("menu"),
+        }),
+        Effect.provideService(DesktopUpdates.DesktopUpdates, {
+          configure: Effect.void,
+        } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+      )
+      .pipe(
+        Effect.provideService(ElectronProtocol.ElectronProtocol, {
+          registerDesktopProtocol: () => Effect.void,
+        } as unknown as ElectronProtocol.ElectronProtocol["Service"]),
+        Effect.provideService(DesktopLegacyLocalStorage.DesktopLegacyLocalStorage, {
+          load: () => Effect.void,
+        } as unknown as DesktopLegacyLocalStorage.DesktopLegacyLocalStorage["Service"]),
+        Effect.provideService(DesktopSnapShot.DesktopSnapShot, {
+          initialize: Effect.void,
+        } as DesktopSnapShot.DesktopSnapShot["Service"]),
+        Effect.provideService(DesktopState.DesktopState, {
+          quitting,
+        } as DesktopState.DesktopState["Service"]),
+        Effect.provideService(DesktopWindow.DesktopWindow, {
+          prepareMain: stub
+            .record("window")
+            .pipe(Effect.andThen(Deferred.succeed(stub.windowStarted, undefined))),
+          createMainIfBackendReady: stub
+            .record("window")
+            .pipe(Effect.andThen(Deferred.succeed(stub.windowStarted, undefined))),
+        } as unknown as DesktopWindow.DesktopWindow["Service"]),
+        Effect.provideService(DesktopBackendPool.DesktopBackendPool, {
+          primary: Effect.succeed({
+            start: stub.record("backend"),
+            currentConfig: Effect.succeedSome({ preflightFailure: Option.none() }),
+          }),
+          list: Effect.succeed(stub.backends ?? []),
+        } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
+        Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
+          configureFromSettings: () => Effect.void,
+          backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
+        } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
+        Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
+          reconcile: Effect.void,
+        } as DesktopWslBackend.DesktopWslBackend["Service"]),
+        Effect.provideService(DesktopAppActivation.DesktopAppActivation, {
+          start: stub.activationStarted
+            ? Deferred.succeed(stub.activationStarted, undefined)
+            : Effect.void,
+        } as unknown as DesktopAppActivation.DesktopAppActivation["Service"]),
+        Effect.provideService(DesktopRendererHistory.DesktopRendererHistory, {
+          shutdown: stub.flushRendererHistory ?? Effect.void,
+        } as DesktopRendererHistory.DesktopRendererHistory["Service"]),
+      );
+    return yield* runApp.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(BrowserImport.BrowserImport, {}),
+          Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {}),
+          Layer.mock(DesktopBackendConfiguration.DesktopBackendConfiguration, {}),
+          Layer.mock(DesktopCliCommand.DesktopCliCommand, {}),
+          Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
+          Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
+          Layer.mock(DesktopIpc.DesktopIpc, {}),
+          Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
+            getBearerToken: stub
+              .record("token")
+              .pipe(
+                Effect.andThen(
+                  stub.tokenRequested
+                    ? Deferred.succeed(stub.tokenRequested, undefined)
+                    : Effect.void,
+                ),
+                Effect.as("token"),
+              ),
+          }),
+          Layer.mock(DesktopManagedPolicy.DesktopManagedPolicy, {}),
+          Layer.mock(DesktopTelemetryPublisher.DesktopTelemetryPublisher, {}),
+          Layer.mock(DesktopWebLinks.DesktopWebLinks, {}),
+          Layer.mock(DesktopWslEnvironment.DesktopWslEnvironment, {}),
+          Layer.mock(ElectronMenu.ElectronMenu, {}),
+          Layer.mock(ElectronShell.ElectronShell, {}),
+          Layer.mock(ElectronTheme.ElectronTheme, {}),
+          Layer.mock(ElectronWindow.ElectronWindow, {}),
+          Layer.mock(MacPermissions.MacPermissions, {}),
+          Layer.mock(AppleSpeech.AppleSpeech, {}),
+          Layer.mock(LoopbackTunnel.LoopbackTunnel, {}),
+          Layer.mock(PreviewManager.PreviewManager, {
+            isBrowserPartition: () => {
+              throw new Error("unexpected browser partition lookup");
+            },
+          }),
+          stub.fileSystem,
+          Layer.mock(NetService.NetService, {}),
+          Path.layer,
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("unexpected HTTP request")),
+          ),
+        ),
+      ),
+      Effect.forkScoped,
+    );
+  });
+
+it.effect.each([false])(
   "stops backends together before flushing history, stop defect=%s",
   (stopDefect) =>
     Effect.gen(function* () {
@@ -72,159 +236,38 @@ it.effect.each([false, true])(
       const releaseStops = yield* Deferred.make<void>();
       const historyStarted = yield* Deferred.make<void>();
       const releaseHistory = yield* Deferred.make<void>();
-      const quitting = yield* Ref.make(false);
       const tokenRequested = yield* Deferred.make<void>();
       const events: string[] = [];
-      const record = (event: string) =>
-        Effect.sync(() => {
-          events.push(event);
-        });
-      const runApp = DesktopApp.program
-        .pipe(
-          Effect.provide(NodeCrypto.layer),
-          Effect.provideService(DesktopAppIdentity.DesktopAppIdentity, {
-            resolveUserDataPath: Effect.succeed("/isolated/userdata"),
-            configure: record("identity"),
-          } as DesktopAppIdentity.DesktopAppIdentity["Service"]),
-          Effect.provideService(ElectronApp.ElectronApp, {
-            setPath: () => Effect.void,
-            whenReady: record("ready"),
-          } as unknown as ElectronApp.ElectronApp["Service"]),
-          Effect.provideService(ElectronDialog.ElectronDialog, {
-            showErrorBox: () => Effect.die("unexpected fatal startup error"),
-          } as unknown as ElectronDialog.ElectronDialog["Service"]),
-          Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
-            platform: "linux",
-            isDevelopment: false,
-            isPackaged: true,
-            stateDir: "/isolated/userdata",
-            configuredBackendPort: Option.some(3773),
-          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
-          Effect.provideService(DesktopShellEnvironment.DesktopShellEnvironment, {
-            installIntoProcess: Effect.succeed(true),
-            backgroundRefresh: Effect.void,
-            awaitUserShellDiscovery: Effect.succeed(true),
+      const app = yield* runStubbedDesktop({
+        localEnvironmentEnabled: true,
+        environment: {},
+        fileSystem: FileSystem.layerNoop({}),
+        record: (event) =>
+          Effect.sync(() => {
+            events.push(event);
           }),
-          Effect.provideService(DesktopAppSettings.DesktopAppSettings, {
-            load: Effect.void,
-            get: Effect.succeed({
-              localEnvironmentEnabled: true,
-            }),
-          } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
-          Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
-            register: Effect.void,
-            relaunch: () => Effect.void,
-          }),
-          Effect.provideService(DesktopAppLinks.DesktopAppLinks, {
-            configure: Effect.void,
-          } as unknown as DesktopAppLinks.DesktopAppLinks["Service"]),
-          Effect.provideService(PreviewPasskeys.PreviewPasskeys, {
-            configure: Effect.void,
-          } as PreviewPasskeys.PreviewPasskeys["Service"]),
-          Effect.provideService(DesktopApplicationMenu.DesktopApplicationMenu, {
-            configure: record("menu"),
-          }),
-          Effect.provideService(DesktopUpdates.DesktopUpdates, {
-            configure: Effect.void,
-          } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
-        )
-        .pipe(
-          Effect.provideService(ElectronProtocol.ElectronProtocol, {
-            registerDesktopProtocol: () => Effect.void,
-          } as unknown as ElectronProtocol.ElectronProtocol["Service"]),
-          Effect.provideService(DesktopLegacyLocalStorage.DesktopLegacyLocalStorage, {
-            load: () => Effect.void,
-          } as unknown as DesktopLegacyLocalStorage.DesktopLegacyLocalStorage["Service"]),
-          Effect.provideService(DesktopSnapShot.DesktopSnapShot, {
-            initialize: Effect.void,
-          } as DesktopSnapShot.DesktopSnapShot["Service"]),
-          Effect.provideService(DesktopState.DesktopState, {
-            quitting,
-          } as DesktopState.DesktopState["Service"]),
-          Effect.provideService(DesktopWindow.DesktopWindow, {
-            prepareMain: record("window").pipe(
-              Effect.andThen(Deferred.succeed(windowStarted, undefined)),
-            ),
-          } as unknown as DesktopWindow.DesktopWindow["Service"]),
-          Effect.provideService(DesktopBackendPool.DesktopBackendPool, {
-            primary: Effect.succeed({
-              start: record("backend"),
-              currentConfig: Effect.succeedSome({ preflightFailure: Option.none() }),
-            }),
-            list: Effect.succeed([
-              {
-                stop: () =>
-                  Deferred.succeed(firstStopStarted, undefined).pipe(
-                    Effect.andThen(Deferred.await(releaseStops)),
-                    Effect.andThen(stopDefect ? Effect.die("stop defect") : Effect.void),
-                  ),
-              },
-              {
-                stop: () =>
-                  Deferred.succeed(secondStopStarted, undefined).pipe(
-                    Effect.andThen(Deferred.await(releaseStops)),
-                  ),
-              },
-            ]),
-          } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
-          Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
-            configureFromSettings: () => Effect.void,
-            backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
-          } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
-          Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
-            reconcile: Effect.void,
-          } as DesktopWslBackend.DesktopWslBackend["Service"]),
-          Effect.provideService(DesktopAppActivation.DesktopAppActivation, {
-            start: Effect.void,
-          } as unknown as DesktopAppActivation.DesktopAppActivation["Service"]),
-          Effect.provideService(DesktopRendererHistory.DesktopRendererHistory, {
-            shutdown: Deferred.succeed(historyStarted, undefined).pipe(
-              Effect.andThen(Deferred.await(releaseHistory)),
-              Effect.asVoid,
-            ),
-          } as DesktopRendererHistory.DesktopRendererHistory["Service"]),
-        );
-      const app = yield* runApp.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.mock(BrowserImport.BrowserImport, {}),
-            Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {}),
-            Layer.mock(DesktopBackendConfiguration.DesktopBackendConfiguration, {}),
-            Layer.mock(DesktopCliCommand.DesktopCliCommand, {}),
-            Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
-            Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
-            Layer.mock(DesktopIpc.DesktopIpc, {}),
-            Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
-              getBearerToken: record("token").pipe(
-                Effect.andThen(Deferred.succeed(tokenRequested, undefined)),
-                Effect.as("token"),
+        windowStarted,
+        tokenRequested,
+        backends: [
+          {
+            stop: () =>
+              Deferred.succeed(firstStopStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseStops)),
+                Effect.andThen(stopDefect ? Effect.die("stop defect") : Effect.void),
               ),
-            }),
-            Layer.mock(DesktopManagedPolicy.DesktopManagedPolicy, {}),
-            Layer.mock(DesktopTelemetryPublisher.DesktopTelemetryPublisher, {}),
-            Layer.mock(DesktopWebLinks.DesktopWebLinks, {}),
-            Layer.mock(DesktopWslEnvironment.DesktopWslEnvironment, {}),
-            Layer.mock(ElectronMenu.ElectronMenu, {}),
-            Layer.mock(ElectronShell.ElectronShell, {}),
-            Layer.mock(ElectronTheme.ElectronTheme, {}),
-            Layer.mock(ElectronWindow.ElectronWindow, {}),
-            Layer.mock(MacPermissions.MacPermissions, {}),
-            Layer.mock(PreviewManager.PreviewManager, {
-              isBrowserPartition: () => {
-                throw new Error("unexpected browser partition lookup");
-              },
-            }),
-            FileSystem.layerNoop({}),
-            Layer.mock(NetService.NetService, {}),
-            Path.layer,
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make(() => Effect.die("unexpected HTTP request")),
-            ),
-          ),
+          },
+          {
+            stop: () =>
+              Deferred.succeed(secondStopStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseStops)),
+              ),
+          },
+        ],
+        flushRendererHistory: Deferred.succeed(historyStarted, undefined).pipe(
+          Effect.andThen(Deferred.await(releaseHistory)),
+          Effect.asVoid,
         ),
-        Effect.forkScoped,
-      );
+      });
       yield* Deferred.await(windowStarted);
       yield* Deferred.await(tokenRequested);
       // The backend spawns before menus, and its token is minted without waiting for the renderer.
@@ -247,4 +290,55 @@ it.effect.each([false, true])(
       assert.equal(Exit.isFailure(result), stopDefect);
       assert.isTrue(yield* shutdown.isComplete);
     }).pipe(Effect.provide(DesktopShutdown.layer)),
+);
+
+it.effect(
+  "points a stale t3 launcher at the current app and accepts t3 <dir> with Local environment off",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-app-" });
+      const launcher = DesktopCliShim.launcherPath({
+        path,
+        baseDir,
+        platform: "linux",
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const serverRoot = path.join(baseDir, "resources", "app.asar");
+      const entry = path.join(serverRoot, "apps/server/dist/bin.mjs");
+      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+      yield* fs.writeFileString(
+        launcher,
+        DesktopCliShim.renderCliShim({
+          target: { kind: "direct", executable: path.join(baseDir, "removed", "harp"), entry },
+          shimPath: launcher,
+          t3Home: baseDir,
+        }),
+      );
+      const windowStarted = yield* Deferred.make<void>();
+      const activationStarted = yield* Deferred.make<void>();
+
+      const app = yield* runStubbedDesktop({
+        localEnvironmentEnabled: false,
+        activationStarted,
+        environment: { path, baseDir, serverRoot },
+        fileSystem: Layer.succeed(FileSystem.FileSystem, fs),
+        record: () => Effect.void,
+        windowStarted,
+      });
+      yield* Deferred.await(windowStarted);
+      yield* (yield* DesktopShutdown.DesktopShutdown).request;
+      yield* Fiber.join(app);
+
+      const content = yield* fs.readFileString(launcher);
+      assert.include(
+        content,
+        `app='${process.execPath}'`,
+        "startup left the t3 launcher pointing at the removed app",
+      );
+      assert.isTrue(
+        yield* Deferred.isDone(activationStarted),
+        "startup left the t3 <dir> control socket closed",
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );

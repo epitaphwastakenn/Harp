@@ -35,6 +35,19 @@ follow-ups from delegated tasks. A turn already running when the switch flips fi
 task's result still lands in its parent thread, which sees it on its next turn. Reset returns the project to the
 machine's setting. Every other provider setting stays per machine.
 
+## Pin and archive projects
+
+- **Pin**: Pinned projects sort first in project pickers, the command palette, and the sidebar
+  filter (`mod+shift+p` on a highlighted row, **Pin project** in the command palette, or
+  **Settings → Projects**).
+- **Archive**: Archive finished projects in **Settings → Projects**. Archived projects leave
+  pickers while keeping their threads, settings, and files; unarchive anytime from Settings.
+- Pinning or archiving a project that exists on multiple machines requires all of those machines
+  to be connected.
+
+A project with several repositories is described in
+[Projects with several repositories](./multi-repo-projects.md).
+
 ## Worktree branch names
 
 In **Settings → Source control → Worktree branch naming**, choose a static prefix,
@@ -98,6 +111,15 @@ itself, or **Skip** to leave them for a setup script. It resolves in the same or
 workspace default: a `"worktreeSubmodules"` value in the `t3.json` of the branch being checked out
 applies when the project and environment are both on **Inherit**.
 
+To check out only part of a large repository, set `"worktreeSparsePatternsPath"` in `t3.json` to a
+repository-relative file of Git sparse-checkout patterns (non-cone syntax; requires Git 2.35+ and
+enables `extensions.worktreeConfig`). Set **Submodules** to **Skip** if you don't want submodules
+initialized under excluded paths.
+
+A project folder that sits inside a repository without being committed to it can't start a
+worktree; Harp names that repository's root instead of checking out the whole parent tree. Add the
+repository root as the project, or run `git init` in the folder and create an initial commit.
+
 ## Worktree location
 
 New worktrees go in the `worktrees` folder of the Harp home directory. To put them somewhere else,
@@ -107,14 +129,14 @@ are, and cleanup covers both the default folder and the custom one.
 
 ## Fast worktree checkout on macOS
 
-Fast worktree checkout is a beta. Turn it on for each Mac in **Settings → Labs → Fast worktree
-checkout**. Harp then keeps a few recent checkouts of each repository in the `caches` folder of
-the T3 home directory. A new worktree is cloned from one of them with APFS copy-on-write, which is
+Fast worktree checkout is a beta. Turn it on for each Mac by setting `"fastWorktreeCheckout": true` in
+`userdata/settings.json`. Harp then keeps a few recent checkouts of each repository in the `caches` folder of
+the Harp home directory. A new worktree is cloned from one of them with APFS copy-on-write, which is
 about twice as fast as writing every file and makes the first `git status` in it fast as well.
 Turning it off deletes the cache.
 
 The first worktree of a repository uses Git's normal checkout and fills the cache. It needs Git 2.42
-or newer. Git's normal checkout is also used for worktrees on a different drive from the T3 home
+or newer. Git's normal checkout is also used for worktrees on a different drive from the Harp home
 directory, sparse checkouts, repositories whose attributes use filters such as Git LFS, and
 repositories whose checkout settings changed.
 

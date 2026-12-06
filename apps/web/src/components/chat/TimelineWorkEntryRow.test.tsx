@@ -7,12 +7,34 @@ import { ReasoningTraceContent, SimpleWorkEntryRow } from "./TimelineWorkEntryRo
 import { LiveWorkEntryTimelineRow } from "./TimelineWorkGroupRows";
 import ChatMarkdown from "../ChatMarkdown";
 import {
-  remarkThoughtPreview,
   THOUGHT_PREVIEW_MAX_LENGTH,
   THOUGHT_PREVIEW_SOURCE_MAX_LENGTH,
+  thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
 import { TimelineRowActivityCtx, TimelineRowCtx, WorkGroupViewCtx } from "./timelineRowContext";
 
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const make = gt.msg as unknown as (...args: unknown[]) => unknown;
+  const show = (message: unknown) => gt.mFallback(message as never);
+  const resolve = (first: unknown, ...values: unknown[]): unknown => {
+    if (Array.isArray(first) || typeof first === "string") return show(make(first, ...values));
+    const tag = make(first) as (...args: unknown[]) => unknown;
+    return (...args: unknown[]) => show(tag(...args));
+  };
+  const passThrough = ({ children }: { readonly children?: ReactNode }) => children;
+  return {
+    ...gt,
+    useGT: () => resolve,
+    useMessages: () => gt.mFallback,
+    T: passThrough,
+    Var: passThrough,
+  };
+});
+vi.mock(import("../../lib/diffRendering"), async (original) => {
+  const actual = await original();
+  return { ...actual, useDiffThemeName: actual.resolveDiffThemeName };
+});
 vi.mock(import("../../hooks/useSettings"), async (original) => {
   const actual = await original();
   type Settings = ReturnType<typeof actual.getClientSettings>;
@@ -83,6 +105,7 @@ function renderContent(content: ReactNode) {
           awaitingUser: false,
           isPreparingWorktree: false,
           providerStartingLabel: null,
+          providerStarting: null,
           latestRunId: null,
           backgroundWorktreeSetup: null,
           liveAnswerPreview: null,
@@ -160,7 +183,7 @@ it.each([3_000, THOUGHT_PREVIEW_SOURCE_MAX_LENGTH - 200])(
           cwd={undefined}
           inline
           text={detail}
-          extraRemarkPlugins={[[remarkThoughtPreview, "Thought"]]}
+          extensions={thoughtPreviewMarkdown("Thought")}
         />,
       );
       const text = renderedLabel(html);
@@ -170,26 +193,6 @@ it.each([3_000, THOUGHT_PREVIEW_SOURCE_MAX_LENGTH - 200])(
     }
   },
 );
-
-it("keeps parser-owned math when its closing delimiter needs source lookahead", () => {
-  const detail = `$x${" + x".repeat(1_000)}$ then continue`;
-  const html = renderContent(
-    <SimpleWorkEntryRow workEntry={reasoningEntry(detail)} workspaceRoot={undefined} />,
-  );
-  const expected = renderContent(
-    <ChatMarkdown
-      cwd={undefined}
-      inline
-      text={detail}
-      extraRemarkPlugins={[[remarkThoughtPreview, "Thought"]]}
-    />,
-  );
-  expect(html).toContain(expected);
-  // SSR uses the formula's visible fallback until the lazy math renderer loads.
-  expect(renderedLabel(html).startsWith("\\(x + x")).toBe(true);
-  expect(renderedLabel(html)).toBe(renderedLabel(expected));
-  expect(html).toContain('data-markdown-math="inline"');
-});
 
 it("does not read a closing delimiter or visible tail beyond source lookahead", () => {
   const detail = `**Important reasoning ${"word ".repeat(4_000)}end**\n\nHidden tail.`;

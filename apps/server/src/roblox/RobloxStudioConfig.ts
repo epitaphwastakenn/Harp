@@ -60,11 +60,11 @@ const officialDuplicateTools: ReadonlyArray<string> = [
 ];
 
 export const hiddenOfficialTools = (
-  settings: Pick<ServerSettings, "robloxStudio" | "mcpServers">,
+  settings: Pick<ServerSettings, "robloxStudio" | "globalMcpServers">,
 ): ReadonlySet<string> =>
   settings.robloxStudio.mode === "sealcode" &&
   settings.robloxStudio.officialMcpAlongside &&
-  settings.mcpServers[OFFICIAL_SERVER_ID] === undefined
+  settings.globalMcpServers[OFFICIAL_SERVER_ID] === undefined
     ? new Set(officialDuplicateTools.map((tool) => mcpToolKey(OFFICIAL_SERVER_ID, tool)))
     : new Set();
 
@@ -237,7 +237,7 @@ export interface RobloxStudioConfigShape {
    * would only cost every conversation tokens. A user server of the same id stays.
    */
   readonly hiddenServerIds: (
-    settings: Pick<ServerSettings, "robloxStudio" | "mcpServers">,
+    settings: Pick<ServerSettings, "robloxStudio" | "globalMcpServers">,
     target: RobloxProjectTarget,
   ) => Effect.Effect<ReadonlySet<string>>;
   /** The Studio instructions for a turn in this project, or undefined when they do not apply. */
@@ -469,7 +469,7 @@ const make = Effect.gen(function* () {
     "RobloxStudioConfig.hiddenServerIds",
   )(function* (settings, target) {
     const managed = Object.keys(managedServersFor(settings, environment)).filter(
-      (id) => settings.mcpServers[id] === undefined,
+      (id) => settings.globalMcpServers[id] === undefined,
     );
     if (managed.length === 0) return new Set<string>();
     return (yield* appliesTo(settings, target)) ? new Set<string>() : new Set(managed);

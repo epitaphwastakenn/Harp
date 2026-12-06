@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { InfoIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -231,7 +232,7 @@ export function ComposerBannerStack({ className, items, attachedAbove }: Compose
   );
 }
 
-export function NoticeText({
+function NoticeText({
   children,
   className,
   detailsLabel,
@@ -240,6 +241,7 @@ export function NoticeText({
   readonly className: string;
   readonly detailsLabel: string;
 }) {
+  const gt = useGT();
   const textRef = useRef<HTMLSpanElement>(null);
   const detailsRef = useRef<HTMLButtonElement>(null);
   const [showDetails, setShowDetails] = useState(false);
@@ -284,14 +286,14 @@ export function NoticeText({
                 size="icon-xs"
                 variant="ghost-muted"
                 aria-label={detailsLabel}
-                className="flex-none"
+                className="flex-none self-center"
               />
             }
           >
             <InfoIcon />
           </PopoverTrigger>
           <PopoverPopup
-            aria-label="Notice details"
+            aria-label={gt`Notice details`}
             tooltipStyle
             side="top"
             className="max-w-[min(30rem,calc(100vw-2rem))] whitespace-normal wrap-anywhere [--inline-button-text-align:start] [--inline-button-white-space:normal] [&_[data-slot=inline-button]]:max-w-full"
@@ -317,6 +319,7 @@ function ComposerBannerStackAlert({
   readonly exiting: boolean;
   readonly onDismissRequest: () => void;
 }) {
+  const gt = useGT();
   if ("content" in item) {
     return (
       <ComposerBanner.Root
@@ -339,16 +342,24 @@ function ComposerBannerStackAlert({
         <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
           {item.icon}
         </ComposerBanner.Icon>
-        <ComposerBanner.Content className="whitespace-nowrap">
+        <ComposerBanner.Content className="items-baseline whitespace-nowrap">
           <NoticeText
-            detailsLabel="Show title details"
+            detailsLabel={
+              typeof item.title === "string"
+                ? gt`Show full title: ${{ title: item.title }}`
+                : gt`Show title details`
+            }
             className="min-w-0 truncate font-medium leading-7 sm:leading-6"
           >
             {item.title}
           </NoticeText>
           {item.description ? (
             <NoticeText
-              detailsLabel="Show notice details"
+              detailsLabel={
+                typeof item.title === "string"
+                  ? gt`Show details: ${{ title: item.title }}`
+                  : gt`Show notice details`
+              }
               className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only"
             >
               {item.description}
@@ -360,7 +371,7 @@ function ComposerBannerStackAlert({
             {item.actions}
             {item.onDismiss ? (
               <ComposerBanner.Dismiss
-                aria-label={item.dismissLabel ?? "Dismiss warning"}
+                aria-label={item.dismissLabel ?? gt`Dismiss warning`}
                 disabled={exiting}
                 onClick={onDismissRequest}
               />

@@ -134,7 +134,7 @@ User guides live in [docs/user](./docs/user):
 - [Usage](./docs/user/usage.md)
 - [Keyboard shortcuts](./docs/user/keybindings.md)
 
-Working on Harp itself? Start at [docs/internals/overview.md](./docs/internals/overview.md).
+Working on Harp itself? Start at [docs/internals/01_architecture.md](./docs/internals/01_architecture.md).
 
 ## Status
 

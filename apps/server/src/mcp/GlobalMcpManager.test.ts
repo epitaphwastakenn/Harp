@@ -75,7 +75,7 @@ describe("GlobalMcpManager", () => {
     const layer = GlobalMcpManager.layer.pipe(
       Layer.provideMerge(
         ServerSettingsService.layerTest({
-          mcpServers: { [server.id]: server },
+          globalMcpServers: { [server.id]: server },
         }),
       ),
     );
@@ -115,7 +115,7 @@ describe("GlobalMcpManager", () => {
 
       const serverSettings = yield* ServerSettingsService;
       yield* serverSettings.updateSettings({
-        mcpServers: { [server.id]: { ...server, enabled: false } },
+        globalMcpServers: { [server.id]: { ...server, enabled: false } },
       });
       yield* manager.reload;
       expect(yield* manager.getCatalog).toMatchObject({ tools: [] });
@@ -123,7 +123,7 @@ describe("GlobalMcpManager", () => {
         { id: "roblox-studio", state: "disabled", toolCount: 0 },
       ]);
 
-      yield* serverSettings.updateSettings({ mcpServers: {} });
+      yield* serverSettings.updateSettings({ globalMcpServers: {} });
       yield* manager.reload;
       expect(yield* manager.getCatalog).toMatchObject({ tools: [] });
       expect(yield* manager.getStatuses).toEqual([]);
@@ -134,7 +134,7 @@ describe("GlobalMcpManager", () => {
         displayName: "Roblox Studio duplicate",
       };
       yield* serverSettings.updateSettings({
-        mcpServers: {
+        globalMcpServers: {
           [server.id]: server,
           [collidingServer.id]: collidingServer,
         },
@@ -183,7 +183,7 @@ describe("GlobalMcpManager", () => {
       displayName: "Roblox Studio (Harp)",
     };
     const layer = GlobalMcpManager.layer.pipe(
-      Layer.provideMerge(ServerSettingsService.layerTest({ mcpServers: {} })),
+      Layer.provideMerge(ServerSettingsService.layerTest({ globalMcpServers: {} })),
       Layer.provide(withManagedServers({ studio: managed })),
     );
     return Effect.gen(function* () {
@@ -196,7 +196,7 @@ describe("GlobalMcpManager", () => {
 
       const serverSettings = yield* ServerSettingsService;
       yield* serverSettings.updateSettings({
-        mcpServers: { studio: { ...managed, displayName: "Mine" } },
+        globalMcpServers: { studio: { ...managed, displayName: "Mine" } },
       });
       yield* manager.reload;
       expect((yield* manager.getCatalog).tools[0]?.serverDisplayName).toBe("Mine");
@@ -216,7 +216,9 @@ describe("GlobalMcpManager", () => {
       { name: "MCP_TEST_EXIT_AFTER_CALL", value: "1", sensitive: false },
     ]);
     const layer = GlobalMcpManager.layer.pipe(
-      Layer.provideMerge(ServerSettingsService.layerTest({ mcpServers: { [server.id]: server } })),
+      Layer.provideMerge(
+        ServerSettingsService.layerTest({ globalMcpServers: { [server.id]: server } }),
+      ),
     );
     const awaitState = (manager: GlobalMcpManager.GlobalMcpManager["Service"], state: string) =>
       manager.streamStatusChanges.pipe(
@@ -263,7 +265,7 @@ describe("GlobalMcpManager", () => {
         makeFileMcpToolCache(cachePath).pipe(
           Effect.map((store) =>
             GlobalMcpManager.layer.pipe(
-              Layer.provideMerge(ServerSettingsService.layerTest({ mcpServers: servers })),
+              Layer.provideMerge(ServerSettingsService.layerTest({ globalMcpServers: servers })),
               Layer.provide(Layer.succeed(McpToolCache, store)),
             ),
           ),

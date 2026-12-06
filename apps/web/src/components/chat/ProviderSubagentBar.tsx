@@ -3,6 +3,7 @@ import {
   type ProviderSubagentStatus,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -22,12 +23,15 @@ export function ProviderSubagentBar(props: {
   readonly actions?: ReactNode;
 }) {
   const { status } = props;
+  const gt = useGT();
+  const messages = useMessages();
   const live = status !== null && isOrchestrationV2WorkActive(status.status);
   const modelDescription =
     props.effortLabel === null ? props.modelLabel : `${props.modelLabel}, ${props.effortLabel}`;
   const announcement = formatProviderSubagentStatus(
     status === null ? null : { ...status, startedAt: null },
     0,
+    messages,
   );
 
   return (
@@ -56,13 +60,16 @@ export function ProviderSubagentBar(props: {
             )}
           </span>
           <span
-            ref={tickTextContent((nowMs) => formatProviderSubagentStatus(status, nowMs), live)}
+            ref={tickTextContent(
+              (nowMs) => formatProviderSubagentStatus(status, nowMs, messages),
+              live,
+            )}
             aria-hidden
             className="min-w-0 max-w-full truncate text-xs text-muted-foreground tabular-nums"
           />
         </ComposerBanner.Content>
         <span role="status" className="sr-only">
-          {`${modelDescription} subagent: ${announcement}`}
+          {gt`${{ model: modelDescription }} subagent: ${{ status: announcement }}`}
         </span>
         {props.actions || props.onOpenParent ? (
           <ComposerBanner.Actions>
@@ -70,7 +77,9 @@ export function ProviderSubagentBar(props: {
             {props.onOpenParent ? (
               <Button size="xs" variant="ghost-muted" onClick={props.onOpenParent}>
                 <ArrowUpLeftIcon />
-                <span className="@max-[320px]/composer-surface:sr-only">Open parent</span>
+                <span className="@max-[320px]/composer-surface:sr-only">
+                  <T>Open parent</T>
+                </span>
               </Button>
             ) : null}
           </ComposerBanner.Actions>

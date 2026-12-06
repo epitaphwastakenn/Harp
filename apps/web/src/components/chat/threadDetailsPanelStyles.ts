@@ -42,7 +42,7 @@ export const THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS = `group/details-split flex 
 
 export const threadDetailsSplitPrimaryClassName = `${controlClassName} flex-1 justify-start rounded-e-none ${splitButtonSurface}`;
 
-export const threadDetailsSplitSecondaryClassName = `${controlClassName} w-8 justify-center rounded-s-none px-0 ${splitButtonSurface}`;
+export const threadDetailsSplitSecondaryClassName = `${controlClassName} h-auto min-h-8 w-8 self-stretch justify-center rounded-s-none px-0 ${splitButtonSurface}`;
 
 // The split hairline shows only while the pair is in use, so resting rows read as plain rows.
 export const THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS =

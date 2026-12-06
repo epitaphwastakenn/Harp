@@ -1,6 +1,8 @@
+import { msg } from "gt-react";
+
 export const DISCONNECTED_COMPOSER_PLACEHOLDER =
   "Ask for changes, send follow-ups, or attach images";
 
 /** Harp greets a thread that has not started yet with a question. */
 export const EMPTY_THREAD_COMPOSER_PLACEHOLDER = "Where should we work now?";
-export const DEFAULT_COMPOSER_PLACEHOLDER = "Ask anything. @ files, $ skills, / commands";
+export const DEFAULT_COMPOSER_PLACEHOLDER = msg("Ask anything. @ files, $ skills, / commands");

@@ -1,6 +1,9 @@
+import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
+import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { DisclosureChevron } from "../ui/disclosure-chevron";
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
@@ -13,10 +16,13 @@ export function SubagentRow(props: {
   readonly statusText: string | null;
   readonly time: ReactNode | null;
   readonly description: string | null;
-  readonly onOpen: (() => void) | null;
+  readonly onOpen: ((intent: SideThreadOpenIntent) => void) | null;
+  readonly openInPanel?: boolean;
   readonly tooltip: ReactNode;
   readonly rowProps?: Record<string, string>;
 }) {
+  const gt = useGT();
+  const trigger = useSideThreadTrigger();
   const className =
     "group/subagent flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left";
   const statusTone = props.failed ? "text-error-foreground" : "text-muted-foreground";
@@ -56,9 +62,9 @@ export function SubagentRow(props: {
             <button
               type="button"
               {...props.rowProps}
-              aria-label={`Open ${props.title}`}
+              aria-label={gt`Open ${{ title: props.title }}`}
               aria-description={props.description ?? undefined}
-              onClick={onOpen}
+              {...trigger(onOpen, { panel: props.openInPanel ?? true })}
               className={cn(
                 className,
                 "cursor-pointer transition-colors hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",

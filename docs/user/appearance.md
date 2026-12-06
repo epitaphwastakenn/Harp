@@ -55,8 +55,9 @@ without replaying its transitions.
 ## Custom themes
 
 On web and desktop, choose **Create theme** to adjust a palette, or import a Harp or VS Code
-theme. The theme editor's color picker lets you select an area of the app to find the color to
-change. Export your theme as JSON to share it.
+theme. An imported VS Code theme also colors code with its syntax colors. The theme editor's color
+picker lets you select an area of the app to find the color to change. Export your theme as JSON to
+share it.
 
 ### Custom CSS
 
@@ -66,7 +67,7 @@ the theme, applies after Harp's own styles on web and desktop, and is included i
 
 Custom CSS cannot load files. `@import`, `image-set()`, and `url()` are ignored, except `url()`
 with a `data:` address or an `#id`. This keeps an imported theme from sending what is on your screen
-to another site.
+to another site. Use a theme [background image](#theme-background-image) for full-size images.
 
 Class names in the app change between releases. For rules that keep working, target `data-slot`
 and other `data-` attributes, such as `[data-chat-header]` or `[data-slot="button"]`.
@@ -86,7 +87,8 @@ in Full access. Ask the agent to set a built-in theme to undo it.
 ## Environment themes
 
 Environment themes and defaults come from the server serving your web app or the desktop app's
-main local environment. Additional connections do not use them.
+main local environment, or the local [background service](./background-service.md) when the
+built-in local environment is off. Additional connections do not use them.
 
 Select a published theme in **Settings → Appearance** to follow its palette as the server updates
 it. **Duplicate** makes an independent copy you can edit. A saved custom theme with the same ID
@@ -134,3 +136,17 @@ view. An optional `css` string adds [custom CSS](#custom-css).
 
 Write updates to a temporary file and rename it into place so clients never read a partial theme.
 Invalid files are not published.
+
+### Theme background image
+
+Place a JPEG, PNG, or WebP file (up to 16 MB) next to a published theme file with the same base
+name (for example `nightfall.jpg` beside `nightfall.json`), or ask an agent to set one. Reference it
+in the theme's CSS:
+
+```css
+[data-workspace-area="conversation"] {
+  background: var(--theme-background-image) center / cover no-repeat;
+}
+```
+
+Delete the image file to remove it.
