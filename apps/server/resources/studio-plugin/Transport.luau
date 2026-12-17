@@ -63,8 +63,10 @@ local function explain(err: string?, status: number?): string
 		return "Another Studio window is linked for this place."
 	elseif status and status >= 500 then
 		return "Harp's bridge reported an error."
-	elseif string.find(text, "not enabled", 1, true) or string.find(text, "permission", 1, true) or string.find(text, "not allowed", 1, true) then
-		return "Studio blocked the plugin's HTTP requests. Allow them in Plugins > Manage Plugins > Harp > Allow HTTP Requests."
+	elseif string.find(text, "not enabled", 1, true) then
+		return "Studio has HTTP requests turned off for this place. Turn on Allow HTTP Requests in File > Experience Settings > Security."
+	elseif string.find(text, "permission", 1, true) or string.find(text, "not allowed", 1, true) then
+		return "Studio refused to reach " .. Config.baseUrl .. " (" .. text .. "). Update Harp, then reopen Studio."
 	elseif string.find(text, "ConnectFail", 1, true) or string.find(text, "refused", 1, true) or string.find(text, "Timedout", 1, true) then
 		return "Nothing answered at " .. Config.baseUrl .. ". Open Harp and set Roblox Studio to the Harp bridge."
 	end

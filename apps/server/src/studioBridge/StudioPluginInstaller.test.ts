@@ -22,7 +22,7 @@ describe("buildPluginModel", () => {
     expect(model).toContain('<string name="Name">Handlers</string>');
     // "]]>" inside Luau is split across two CDATA sections.
     expect(model).toContain("a[b[1]]]]><![CDATA[>0");
-    expect(model).toContain('baseUrl = "http://127.0.0.1:1234"');
+    expect(model).toContain('baseUrl = "http://localhost:1234"');
     expect(model).toContain('key = "k_ey-1"');
     // Deterministic, so an unchanged plugin is never rewritten.
     expect(

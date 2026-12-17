@@ -67,7 +67,7 @@ export const configModule = (input: {
     "return {",
     `\tprotocol = ${String(STUDIO_PROTOCOL_VERSION)},`,
     `\tbuild = ${luaString(STUDIO_BRIDGE_BUILD)},`,
-    `\tbaseUrl = ${luaString(`http://127.0.0.1:${String(input.port)}`)},`,
+    `\tbaseUrl = ${luaString(`http://localhost:${String(input.port)}`)},`,
     `\tkey = ${luaString(input.key)},`,
     `\tpluginHash = ${luaString(input.pluginHash)},`,
     `\tkeyHeader = ${luaString(PLUGIN_KEY_HEADER)},`,

@@ -10,6 +10,16 @@ each version's section as that release's notes. Newest version first:
 - **Title** — description   (under New, titled items show as cards)
 -->
 
+## 2.24.1 · 2026-12-17
+
+> The Studio plugin links to Harp again after Roblox Studio's latest update.
+
+### Fixed
+
+- **Studio plugin blocked from reaching Harp** — Studio 0.751 started refusing the address the plugin used for Harp on your own computer, and the plugin wrongly told you to allow HTTP requests in Manage Plugins. It now uses an address Studio accepts, with no permission to grant. Reopen any Studio window that was open before this update.
+- **Clearer connection errors** — When Studio refuses a request, the plugin shows Studio's own message.
+- **Queued messages** — A queued message shows once, above the composer, instead of in two panels.
+
 ## 2.24.0 · 2026-12-06
 
 > Harp catches up with five thousand changes from T3 Code: a faster app, hundreds of fixes, and new ways to work with threads, projects and files.
